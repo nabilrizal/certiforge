@@ -1,0 +1,47 @@
+name: Windows CLI prerelease
+
+on:
+  push:
+    tags: ["v0.1.0-alpha.1"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Install pinned Rust
+        run: rustup show
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd
+        with:
+          tool: cargo-nextest,cargo-deny,cargo-audit,cargo-cyclonedx
+      - run: ./scripts/fetch-pdfium.ps1
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo nextest run --locked --workspace
+      - run: cargo deny --locked check
+      - run: cargo audit --deny unsound
+      - name: Build release
+        run: cargo build --locked --release -p certiforge-cli
+      - name: Create ZIP, checksum, and SBOM
+        run: |
+          ./scripts/package-cli.ps1
+          cargo cyclonedx --manifest-path crates/certiforge-cli/Cargo.toml --format json --override-filename certiforge-sbom
+          if ($LASTEXITCODE -ne 0) { throw 'SBOM generation failed.' }
+          Copy-Item crates/certiforge-cli/certiforge-sbom.json dist/certiforge-sbom.cdx.json
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/certiforge-cli-0.1.0-alpha.1-x64.zip
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME --verify-tag --prerelease --title 'CertiForge v0.1.0-alpha.1' --notes-file docs/releases/v0.1.0-alpha.1.md dist/certiforge-cli-0.1.0-alpha.1-x64.zip dist/SHA256SUMS.txt dist/certiforge-sbom.cdx.json
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub prerelease publication failed.' }

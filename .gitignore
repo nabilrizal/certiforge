@@ -1,0 +1,9 @@
+/target/
+/.playwright-mcp/
+/.superpowers/
+/.git-initial-sandbox/
+/resources/pdfium/
+/dist/
+/out/
+/crates/*/certiforge-sbom.json
+*.part
