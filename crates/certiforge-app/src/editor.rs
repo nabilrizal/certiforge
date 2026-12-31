@@ -8,9 +8,9 @@ use anyhow::{Context, Result, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use certiforge_core::{
-    DataRow, Dataset, FieldKind, ImageSource, ImportOptions, KrillaBackend, PdfBackend, Planner,
-    Project, ProjectPackage, RowStatus, Template, ValidationOptions, atomic_write, load_data,
-    raster_pdf, read_bounded, read_ckproj, validate_rows, write_ckproj,
+    ColumnFormat, DataRow, Dataset, FieldKind, ImageSource, ImportOptions, KrillaBackend,
+    PdfBackend, Planner, Project, ProjectPackage, RowStatus, Template, ValidationOptions,
+    atomic_write, load_data, raster_pdf, read_bounded, read_ckproj, validate_rows, write_ckproj,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -56,6 +56,7 @@ struct SessionData {
     options: ImportOptions,
     skipped: BTreeSet<u32>,
     validation: HashMap<u32, (RowStatus, Vec<String>)>,
+    column_formats: BTreeMap<String, ColumnFormat>,
 }
 
 #[derive(Serialize)]
@@ -98,9 +99,11 @@ pub struct DatasetPage {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RowDto {
     index: u32,
     values: Vec<String>,
+    display_values: Vec<String>,
     status: Option<RowStatus>,
     issues: Vec<String>,
 }
@@ -303,6 +306,7 @@ impl Editor {
             options,
             skipped: BTreeSet::new(),
             validation: HashMap::new(),
+            column_formats: BTreeMap::new(),
         };
         let summary = session.summary();
         work.data = Some(session);
@@ -323,6 +327,18 @@ impl Editor {
                 RowDto {
                     index: row.index,
                     values: row.values.clone(),
+                    display_values: data
+                        .data
+                        .headers
+                        .iter()
+                        .zip(&row.values)
+                        .map(|(header, raw)| {
+                            data.column_formats
+                                .get(header)
+                                .and_then(|format| format.format(raw).ok())
+                                .map_or_else(|| raw.clone(), |cell| cell.display)
+                        })
+                        .collect(),
                     status: if data.skipped.contains(&row.index) {
                         Some(RowStatus::Skipped)
                     } else {
@@ -375,6 +391,9 @@ impl Editor {
             .retain(|row| !session.skipped.contains(&row.index));
         let planner = Planner::new(&package, &session.directory()?)?;
         let report = validate_rows(&planner, &data, ValidationOptions::default())?;
+        session
+            .column_formats
+            .clone_from(&package.project.data.column_formats);
         session.validation = report
             .rows
             .into_iter()
@@ -416,7 +435,16 @@ impl Editor {
             } else if let Some(data) = data {
                 for row in &data.data.rows {
                     if !data.skipped.contains(&row.index) {
-                        writer.write_record(row.values.iter().map(|v| safe_cell(v)))?;
+                        writer.write_record(data.data.headers.iter().zip(&row.values).map(
+                            |(column, value)| match data.column_formats.get(column) {
+                                Some(format @ ColumnFormat::Number { .. })
+                                    if format.format(value).is_ok() =>
+                                {
+                                    value.clone()
+                                }
+                                _ => safe_cell(value),
+                            },
+                        ))?;
                     }
                 }
             }
@@ -548,6 +576,15 @@ fn sample_data(project: Option<&Project>) -> Dataset {
                 }
             }
         }
+        for (name, format) in &project.data.column_formats {
+            let example = match format {
+                ColumnFormat::Text => continue,
+                ColumnFormat::Number { .. } => "1234,5",
+                ColumnFormat::Date { .. } => "2026-12-30",
+                ColumnFormat::Boolean => "ya",
+            };
+            examples.insert(name.clone(), example.into());
+        }
     }
     let headers: Vec<_> = examples.keys().cloned().collect();
     let rows = [
@@ -564,9 +601,12 @@ fn sample_data(project: Option<&Project>) -> Dataset {
         values: examples
             .iter()
             .map(|(key, value)| {
-                if key == "nama" {
+                let typed = project
+                    .and_then(|project| project.data.column_formats.get(key))
+                    .is_some_and(|format| !matches!(format, ColumnFormat::Text));
+                if !typed && key == "nama" {
                     (*name).into()
-                } else if key == "nim" {
+                } else if !typed && key == "nim" {
                     format!("{:05}", 123 + index)
                 } else {
                     value.clone()

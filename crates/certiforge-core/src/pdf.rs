@@ -18,9 +18,10 @@ use qrcode::{EcLevel, QrCode};
 
 use crate::model::safe_relative;
 use crate::text::{TextLayout, Typeface, layout};
+use crate::tokens::{render_filename_with_format, render_tokens_with_format};
 use crate::{
     DataRow, Dataset, Field, FieldKind, HexColor, ImageFit, ImageSource, ProjectPackage, QrEcc,
-    TextAlign, TextStyle, VAlign, read_bounded, render_filename, render_tokens,
+    TextAlign, TextStyle, VAlign, read_bounded,
 };
 
 const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
@@ -465,7 +466,19 @@ impl<'a> Planner<'a> {
                 );
             }
         }
-        let column = |key: &str| {
+        let formats = &self.package.project.data.column_formats;
+        let mut formatted = BTreeMap::new();
+        if !formats.is_empty() {
+            for (index, header) in dataset.headers.iter().enumerate() {
+                if let (Some(format), Some(raw)) = (formats.get(header), row.values.get(index)) {
+                    let value = format
+                        .format(raw)
+                        .with_context(|| format!("kolom {header}"))?;
+                    formatted.insert(index, value);
+                }
+            }
+        }
+        let column_index = |key: &str| {
             let key = self
                 .package
                 .project
@@ -477,11 +490,27 @@ impl<'a> Planner<'a> {
                 .headers
                 .iter()
                 .position(|header| header.eq_ignore_ascii_case(key))
+        };
+        let column = |key: &str| {
+            column_index(key)
                 .and_then(|index| row.values.get(index))
                 .map(String::as_str)
         };
-        let lookup = |key: &str| numbers.get(key).map(String::as_str).or_else(|| column(key));
-        let filename = render_filename(
+        let lookup = |key: &str, explicit: bool| {
+            numbers.get(key).map(String::as_str).or_else(|| {
+                let index = column_index(key)?;
+                if let Some(value) = formatted.get(&index) {
+                    Some(if explicit {
+                        value.filter_input.as_str()
+                    } else {
+                        value.display.as_str()
+                    })
+                } else {
+                    row.values.get(index).map(String::as_str)
+                }
+            })
+        };
+        let filename = render_filename_with_format(
             &self.package.project.export.naming_pattern,
             row.index,
             lookup,
@@ -509,7 +538,9 @@ impl<'a> Planner<'a> {
                 | FieldKind::AutoNumber { style, fit, .. } => {
                     let content = match &field.kind {
                         FieldKind::Text { text, .. } => text.clone(),
-                        FieldKind::Data { text, .. } => render_tokens(text, false, lookup)?,
+                        FieldKind::Data { text, .. } => {
+                            render_tokens_with_format(text, false, lookup)?
+                        }
                         FieldKind::AutoNumber { number, .. } => numbers
                             .get(number.key.as_str())
                             .cloned()
@@ -556,7 +587,7 @@ impl<'a> Planner<'a> {
                     foreground,
                     background,
                 } => {
-                    let content = render_tokens(content, false, lookup)?;
+                    let content = render_tokens_with_format(content, false, lookup)?;
                     ensure!(
                         !content.is_empty() && content.len() <= 2953,
                         "muatan QR kosong atau terlalu panjang"

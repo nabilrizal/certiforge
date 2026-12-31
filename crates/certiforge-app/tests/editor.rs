@@ -2,7 +2,7 @@ use std::fs;
 
 use base64::Engine;
 use certiforge_app::editor::Editor;
-use certiforge_core::ImportOptions;
+use certiforge_core::{ColumnFormat, ImportOptions};
 
 #[test]
 fn editor_projects_open_and_recover_without_embedding_data() {
@@ -57,4 +57,34 @@ fn preview_is_pdfium_png_and_dataset_edits_do_not_overwrite_the_source() {
     let saved = fs::read_to_string(clean).unwrap();
     assert!(saved.contains("Melissa Baru") && !saved.contains("Reno"));
     assert_eq!(fs::read_to_string(path).unwrap(), original);
+}
+
+#[test]
+fn column_format_shapes_the_table_but_a_clean_csv_preserves_input_values() {
+    let temp = tempfile::tempdir().unwrap();
+    let editor = Editor::new(temp.path().join("recovery"));
+    let mut project = editor.new_project(true).unwrap();
+    let source = temp.path().join("source.csv");
+    fs::write(
+        &source,
+        "nama;acara;biaya;nim\nAndré;Kursus;-1.234,55;00123\n",
+    )
+    .unwrap();
+    project
+        .data
+        .column_formats
+        .insert("biaya".into(), ColumnFormat::Number { decimals: 1 });
+    editor
+        .import(Some(&source), ImportOptions::default())
+        .unwrap();
+    assert_eq!(editor.validate(project).unwrap().ready, 1);
+    let page = serde_json::to_value(editor.rows(0, 50).unwrap()).unwrap();
+    assert_eq!(page["rows"][0]["values"][2], "-1.234,55");
+    assert_eq!(page["rows"][0]["displayValues"][2], "-1.234,6");
+    assert_eq!(page["rows"][0]["displayValues"][3], "00123");
+    let clean = temp.path().join("clean.csv");
+    editor.save_csv(&clean, None).unwrap();
+    let contents = fs::read_to_string(clean).unwrap();
+    assert!(contents.contains("\"-1.234,55\",00123"));
+    assert!(!contents.contains("'-1.234,55"));
 }

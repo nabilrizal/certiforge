@@ -2,7 +2,7 @@
 
 CertiForge membuat sertifikat dan dokumen massal secara offline di Windows. Gunakan template berukuran A4 atau F4, hubungkan bidang ke data peserta, lalu buat PDF per baris, laporan CSV, dan arsip ZIP.
 
-`v0.2.0-alpha.2` memperkenalkan editor desktop untuk menyiapkan desain dan data peserta. Gunakan CLI `v0.1.0-alpha.1` untuk ekspor massal.
+`v0.2.0-alpha.3` menambahkan pengaturan tipe dan format kolom di editor desktop. Gunakan CLI dari rilis yang sama untuk ekspor massal dengan pengaturan tersebut.
 
 ## Mulai di editor desktop Windows x64
 
@@ -10,7 +10,7 @@ Jalankan installer NSIS dari halaman Releases. Editor memerlukan Microsoft Edge 
 
 1. Di **Tata Letak**, tambahkan bidang, geser di kanvas, atau ubah posisi dan ukuran melalui panel properti. Arahkan fokus ke kanvas lalu gunakan tombol panah untuk menggeser bidang. `Shift` menggeser 10 mm dan `Alt` menggeser 0,1 mm.
 2. Pilih **Simpan** untuk menyimpan proyek `.ckproj`. Simpan otomatis membantu memulihkan perubahan desain terakhir dari beranda.
-3. Buka **Data Peserta**, pilih CSV, Excel, atau ODS, lalu periksa pemetaan kolom dan status baris. Klik sel untuk mengedit nilainya. Pilih **Simpan Data Bersih** untuk menyimpan hasil edit ke CSV terpisah.
+3. Buka **Data Peserta**, pilih CSV, Excel, atau ODS, lalu periksa pemetaan kolom dan status baris. Gunakan **Tipe dan Format Kolom** untuk memilih Teks, Angka, Tanggal, atau Boolean. Format angka dan tanggal tersimpan di proyek. Klik sel untuk mengedit nilai sumber, lalu gunakan **Simpan Data Bersih** untuk menyimpan hasil edit ke CSV terpisah. Pilih Teks untuk NIM dan kode dengan nol di depan.
 4. Buka **Pratinjau** untuk memeriksa sertifikat yang dirender. Untuk membuat PDF massal, gunakan perintah CLI `generate` dengan proyek `.ckproj` dan file data asli atau CSV bersih.
 
 Untuk membangun editor dari source, siapkan Node.js 24 dan pnpm 12.31.0 selain toolchain Rust dan C++ Windows.

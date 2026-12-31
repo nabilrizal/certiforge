@@ -41,6 +41,14 @@ pub fn render_tokens<'a>(
     filename: bool,
     mut lookup: impl FnMut(&str) -> Option<&'a str>,
 ) -> Result<String> {
+    render_tokens_with_format(pattern, filename, |key, _| lookup(key))
+}
+
+pub(crate) fn render_tokens_with_format<'a>(
+    pattern: &str,
+    filename: bool,
+    mut lookup: impl FnMut(&str, bool) -> Option<&'a str>,
+) -> Result<String> {
     ensure!(pattern.len() <= 16_384, "pola token terlalu panjang");
     let (open, close) = if filename { ("{", "}") } else { ("{{", "}}") };
     let mut remaining = pattern;
@@ -55,7 +63,14 @@ pub fn render_tokens<'a>(
             !key.is_empty() && !key.contains(['{', '}']),
             "nama token tidak valid"
         );
-        let mut value = lookup(key)
+        let formatting_filter = parts.clone().any(|filter| {
+            let filter = filter.trim();
+            matches!(
+                filter.split(':').next(),
+                Some("date" | "number" | "currency")
+            )
+        });
+        let mut value = lookup(key, formatting_filter)
             .with_context(|| format!("token tidak dikenal: {key}"))?
             .to_owned();
         for filter in parts {
@@ -91,35 +106,15 @@ fn apply_filter(value: &str, filter: &str) -> Result<String> {
         "urlencode" => utf8_percent_encode(value, URL_COMPONENT).to_string(),
         "date" | "date:id_long" | "date:dd/MM/yyyy" | "date:yyyy-MM-dd" => {
             let date = parse_date(value)?;
-            match filter {
-                "date:dd/MM/yyyy" => date.format("%d/%m/%Y").to_string(),
-                "date:yyyy-MM-dd" => date.format("%Y-%m-%d").to_string(),
-                _ => {
-                    const MONTHS: [&str; 12] = [
-                        "Januari",
-                        "Februari",
-                        "Maret",
-                        "April",
-                        "Mei",
-                        "Juni",
-                        "Juli",
-                        "Agustus",
-                        "September",
-                        "Oktober",
-                        "November",
-                        "Desember",
-                    ];
-                    format!(
-                        "{} {} {}",
-                        date.day(),
-                        MONTHS[date.month0() as usize],
-                        date.year()
-                    )
-                }
-            }
+            let style = match filter {
+                "date:dd/MM/yyyy" => DateStyle::Short,
+                "date:yyyy-MM-dd" => DateStyle::Iso,
+                _ => DateStyle::Long,
+            };
+            format_date(date, style)
         }
         "number" | "number:id" | "currency" | "currency:IDR" => {
-            let number = local_number(value)?;
+            let number = format_local_number(value, None)?;
             if filter.starts_with("currency") {
                 format!("Rp {number}")
             } else {
@@ -128,6 +123,39 @@ fn apply_filter(value: &str, filter: &str) -> Result<String> {
         }
         _ => bail!("filter tidak dikenal: {filter}"),
     })
+}
+
+pub(crate) enum DateStyle {
+    Long,
+    Short,
+    Iso,
+}
+
+pub(crate) fn format_date(date: NaiveDate, style: DateStyle) -> String {
+    const MONTHS: [&str; 12] = [
+        "Januari",
+        "Februari",
+        "Maret",
+        "April",
+        "Mei",
+        "Juni",
+        "Juli",
+        "Agustus",
+        "September",
+        "Oktober",
+        "November",
+        "Desember",
+    ];
+    match style {
+        DateStyle::Short => date.format("%d/%m/%Y").to_string(),
+        DateStyle::Iso => date.format("%Y-%m-%d").to_string(),
+        DateStyle::Long => format!(
+            "{} {} {}",
+            date.day(),
+            MONTHS[date.month0() as usize],
+            date.year()
+        ),
+    }
 }
 
 fn parse_date(value: &str) -> Result<NaiveDate> {
@@ -143,7 +171,7 @@ fn parse_date(value: &str) -> Result<NaiveDate> {
     day_first.or(month_first).context("tanggal tidak valid")
 }
 
-fn local_number(value: &str) -> Result<String> {
+pub(crate) fn format_local_number(value: &str, decimals: Option<u8>) -> Result<String> {
     let value = value.trim();
     let (negative, unsigned) = value
         .strip_prefix('-')
@@ -179,12 +207,17 @@ fn local_number(value: &str) -> Result<String> {
             && (parts.len() == 1
                 || (parts[0].len() <= 3 && parts[1..].iter().all(|part| part.len() == 3)))
             && fraction.bytes().all(|b| b.is_ascii_digit())
-            && fraction.len() <= 2,
-        "angka tidak valid atau memiliki lebih dari dua desimal"
+            && fraction.len() <= if decimals.is_some() { 16 } else { 2 },
+        "angka tidak valid atau memiliki terlalu banyak desimal"
     );
     let digits = parts.concat();
     let digits = digits.trim_start_matches('0');
     let digits = if digits.is_empty() { "0" } else { digits };
+    let (digits, fraction) = if let Some(decimals) = decimals {
+        round_decimal(digits, fraction, usize::from(decimals))
+    } else {
+        (digits.to_owned(), fraction.to_owned())
+    };
     let mut output = if negative {
         "-".to_owned()
     } else {
@@ -198,21 +231,64 @@ fn local_number(value: &str) -> Result<String> {
     }
     if !fraction.is_empty() {
         output.push(',');
-        output.push_str(fraction);
+        output.push_str(&fraction);
     }
     Ok(output)
+}
+
+fn round_decimal(whole: &str, fraction: &str, decimals: usize) -> (String, String) {
+    let mut digits: Vec<u8> = whole
+        .bytes()
+        .chain(fraction.bytes().take(decimals))
+        .chain(std::iter::repeat_n(
+            b'0',
+            decimals.saturating_sub(fraction.len()),
+        ))
+        .collect();
+    if fraction
+        .as_bytes()
+        .get(decimals)
+        .is_some_and(|digit| *digit >= b'5')
+    {
+        let mut carry = true;
+        for digit in digits.iter_mut().rev() {
+            if *digit == b'9' {
+                *digit = b'0';
+            } else {
+                *digit += 1;
+                carry = false;
+                break;
+            }
+        }
+        if carry {
+            digits.insert(0, b'1');
+        }
+    }
+    let fraction = digits.split_off(digits.len() - decimals);
+    (
+        digits.into_iter().map(char::from).collect(),
+        fraction.into_iter().map(char::from).collect(),
+    )
 }
 
 pub fn render_filename<'a>(
     pattern: &str,
     row: u32,
-    lookup: impl FnMut(&str) -> Option<&'a str>,
+    mut lookup: impl FnMut(&str) -> Option<&'a str>,
+) -> Result<String> {
+    render_filename_with_format(pattern, row, |key, _| lookup(key))
+}
+
+pub(crate) fn render_filename_with_format<'a>(
+    pattern: &str,
+    row: u32,
+    lookup: impl FnMut(&str, bool) -> Option<&'a str>,
 ) -> Result<String> {
     ensure!(
         pattern.to_ascii_lowercase().ends_with(".pdf"),
         "pola nama harus berakhiran .pdf"
     );
-    let name = render_tokens(&pattern[..pattern.len() - 4], true, lookup)?;
+    let name = render_tokens_with_format(&pattern[..pattern.len() - 4], true, lookup)?;
     let name = name
         .nfc()
         .filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c))

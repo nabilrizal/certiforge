@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-use crate::{ImportOptions, Template, model::safe_relative};
+use crate::{ColumnFormat, ImportOptions, Template, model::safe_relative};
 
 const MAX_ENTRIES: usize = 512;
 const MAX_ENTRY: u64 = 50 * 1024 * 1024;
@@ -31,6 +31,8 @@ pub struct ProjectData {
     pub source_path: Option<String>,
     pub import_options: ImportOptions,
     pub mapping: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub column_formats: BTreeMap<String, ColumnFormat>,
     pub embed_data: bool,
     pub sample_rows: Vec<BTreeMap<String, String>>,
 }
@@ -89,6 +91,13 @@ impl ProjectPackage {
             "paket tidak boleh menyimpan dataset peserta"
         );
         self.project.template.validate()?;
+        ensure!(
+            self.project.data.column_formats.len() <= 200,
+            "terlalu banyak pengaturan kolom"
+        );
+        for format in self.project.data.column_formats.values() {
+            format.validate()?;
+        }
         ensure!(
             self.assets.len() < MAX_ENTRIES,
             "terlalu banyak aset dalam paket"

@@ -8,9 +8,10 @@
   import { onMount } from 'svelte'
   import Stage from './lib/editor/Stage.svelte'
   import Measure from './lib/editor/Measure.svelte'
+  import ColumnSettings from './lib/editor/ColumnSettings.svelte'
   import { backend, errorMessage, pickDestination, pickFile } from './lib/editor/bridge'
   import { defaultOptions, fieldKinds, newField, paper, placeholderNames, projectCopy, suggestMapping } from './lib/editor/model'
-  import type { Dataset, Field, ImportOptions, Kind, Preview, Project, Row } from './lib/editor/model'
+  import type { ColumnFormat, Dataset, Field, ImportOptions, Kind, Preview, Project, Row } from './lib/editor/model'
 
   type Recent = { name: string; path: string }
   let locale = $state<'id'|'en'>('id')
@@ -429,7 +430,8 @@
       change(value => {
         value.data.sourcePath = path
         value.data.importOptions = { ...effective }
-        value.data.mapping = suggestMapping(placeholderNames(value), imported.headers, action === 'reparse' ? value.data.mapping : {})
+        const existing = Object.fromEntries(Object.entries(value.data.mapping).filter(([, header]) => imported.headers.includes(header)))
+        value.data.mapping = suggestMapping(placeholderNames(value), imported.headers, existing)
       })
       await loadRows()
       queueValidation()
@@ -444,6 +446,14 @@
     if (editingCell?.index !== index || editingCell.column !== column) return
     editingCell = null
     await perform(async () => { await backend.edit(index, column, cellValue, null); await loadRows(); queueValidation() })
+  }
+
+  function changeColumnFormat(column: string, format: ColumnFormat) {
+    change(value => {
+      const formats = value.data.columnFormats ??= {}
+      if (format.kind === 'text') delete formats[column]
+      else formats[column] = format
+    })
   }
 
   function writeCsv(template: boolean) {
@@ -761,7 +771,7 @@
                           if (event.key === 'Enter') { event.preventDefault(); void commitCell(row.index, column) }
                           if (event.key === 'Escape') editingCell = null
                         }} />
-                      {:else}<button class="cell" title={cell} onclick={() => editCell(row, column)}>{cell || '—'}</button>{/if}</td>
+                      {:else}<button class="cell" title={cell} onclick={() => editCell(row, column)}>{(row.displayValues?.[column] ?? cell) || '—'}</button>{/if}</td>
                     {/each}
                     <td><button class="button compact quiet" disabled={busy} onclick={() => perform(async () => {
                       await backend.edit(row.index, null, null, row.status !== 'skipped'); await loadRows(); queueValidation()
@@ -797,6 +807,7 @@
               <button class="button full" disabled={busy} onclick={() => importData('reparse')}>{tr('Terapkan','Apply')}</button>
             {:else}<p class="muted">{tr('Pilih file untuk menyesuaikan format impor.', 'Choose a file to adjust import settings.')}</p>{/if}
           </div>
+          <ColumnSettings headers={dataset?.headers ?? []} formats={project.data.columnFormats ?? {}} {locale} changed={changeColumnFormat} />
           <div class="pane-section">
             <h2>{tr('Pemetaan Kolom','Column Mapping')}</h2>
             {#each keys as key}

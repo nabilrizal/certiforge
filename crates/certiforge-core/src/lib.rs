@@ -1,6 +1,7 @@
 //! Offline document generation for CertiForge.
 
 mod batch;
+mod columns;
 mod data;
 mod model;
 mod pdf;
@@ -9,6 +10,7 @@ mod text;
 mod tokens;
 
 pub use batch::*;
+pub use columns::*;
 pub use data::*;
 pub use model::*;
 pub use pdf::*;

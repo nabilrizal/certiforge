@@ -1,6 +1,6 @@
 [package]
 name = "certiforge-app"
-version = "0.2.0-alpha.2"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -23,7 +23,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
-certiforge-core = { path = "../certiforge-core", version = "=0.1.0-alpha.1" }
+certiforge-core = { path = "../certiforge-core", version = "=0.2.0-alpha.3" }
 csv = "1.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }

@@ -25,6 +25,13 @@ export type Field = Box & {
 export type ImportOptions = {
   hasHeader: boolean; headerRow: number; delimiter: string | null; encoding: string | null; sheet: string | null
 }
+export type DateInput = 'dayFirst' | 'monthFirst' | 'iso'
+export type DateOutput = 'long' | 'short' | 'iso'
+export type ColumnFormat =
+  | { kind: 'text' }
+  | { kind: 'number'; decimals: number }
+  | { kind: 'date'; input: DateInput; output: DateOutput }
+  | { kind: 'boolean' }
 export type Project = {
   schemaVersion: number
   template: {
@@ -36,6 +43,7 @@ export type Project = {
   }
   data: {
     sourcePath: string | null; importOptions: ImportOptions; mapping: Record<string, string>
+    columnFormats?: Record<string, ColumnFormat>
     embedData: boolean; sampleRows: Record<string, string>[]
   }
   export: { namingPattern: string; createZip: boolean; combinePdf: boolean }
@@ -45,7 +53,7 @@ export type Dataset = {
   headers: string[]; total: number; ready: number; warning: number; error: number; skipped: number; options: ImportOptions
 }
 export type Row = {
-  index: number; values: string[]; status: 'ready' | 'warning' | 'error' | 'skipped' | null; issues: string[]
+  index: number; values: string[]; displayValues?: string[]; status: 'ready' | 'warning' | 'error' | 'skipped' | null; issues: string[]
 }
 export type Preview = { pngBase64: string; warnings: string[] }
 export type Asset = { asset: string; width: number; height: number }
