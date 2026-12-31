@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CertiForge",
+  "version": "0.2.0-alpha.2",
+  "identifier": "id.certiforge.app",
+  "build": {
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../../dist/web"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      { "label": "main", "title": "CertiForge", "width": 1280, "height": 800, "minWidth": 1024, "minHeight": 640 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../../resources/pdfium/pdfium.dll": "pdfium.dll",
+      "../../resources/pdfium/LICENSE": "LICENSE-PDFium",
+      "../../resources/pdfium/licenses/": "licenses-pdfium/",
+      "../../resources/fonts/OFL-PlusJakartaSans.txt": "OFL-PlusJakartaSans.txt",
+      "../../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md",
+      "../../node_modules/svelte/LICENSE.md": "licenses-js/Svelte-MIT.md",
+      "../../node_modules/lucide-svelte/LICENSE": "licenses-js/Lucide-ISC.txt",
+      "../../node_modules/@tauri-apps/api/LICENSE-APACHE-2.0": "licenses-js/Tauri-API-Apache-2.0.txt",
+      "../../node_modules/@tauri-apps/api/LICENSE-MIT": "licenses-js/Tauri-API-MIT.txt",
+      "../../node_modules/@tauri-apps/plugin-dialog/LICENSE.spdx": "licenses-js/Tauri-Dialog-SPDX.txt",
+      "../../LICENSE-APACHE": "LICENSE-APACHE",
+      "../../LICENSE-MIT": "LICENSE-MIT"
+    },
+    "windows": { "nsis": { "installMode": "currentUser" }, "webviewInstallMode": { "type": "skip" } }
+  }
+}

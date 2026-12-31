@@ -1,0 +1,32 @@
+{
+  "name": "certiforge-desktop",
+  "version": "0.2.0-alpha.2",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "scripts": {
+    "dev": "vite",
+    "dev:e2e": "vite --mode e2e",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "tauri": "cd crates/certiforge-app && tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.7.0",
+    "lucide-svelte": "^0.468.0",
+    "svelte": "^5.64.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.0",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "^24.0.0",
+    "svelte-check": "^4.4.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "^4.1.0"
+  }
+}

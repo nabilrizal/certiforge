@@ -16,3 +16,7 @@ pub use project::*;
 pub use tokens::*;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn check_font(bytes: &[u8]) -> anyhow::Result<()> {
+    text::Typeface::new(Some(bytes), 400, false).map(drop)
+}

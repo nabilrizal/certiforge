@@ -2,9 +2,32 @@
 
 CertiForge membuat sertifikat dan dokumen massal secara offline di Windows. Gunakan template berukuran A4 atau F4, hubungkan bidang ke data peserta, lalu buat PDF per baris, laporan CSV, dan arsip ZIP.
 
-`v0.1.0-alpha.1` ditujukan untuk penguji teknis. Alur ini berjalan melalui CLI. Editor desktop direncanakan untuk rilis berikutnya.
+`v0.2.0-alpha.2` memperkenalkan editor desktop untuk menyiapkan desain dan data peserta. Gunakan CLI `v0.1.0-alpha.1` untuk ekspor massal.
 
-## Mulai di Windows x64
+## Mulai di editor desktop Windows x64
+
+Jalankan installer NSIS dari halaman Releases. Editor memerlukan Microsoft Edge WebView2 Runtime dan diinstal untuk pengguna saat ini. Untuk mencoba tanpa menyiapkan desain, buka **Sertifikat Pelatihan** dari bagian **Template Siap Pakai**.
+
+1. Di **Tata Letak**, tambahkan bidang, geser di kanvas, atau ubah posisi dan ukuran melalui panel properti. Arahkan fokus ke kanvas lalu gunakan tombol panah untuk menggeser bidang. `Shift` menggeser 10 mm dan `Alt` menggeser 0,1 mm.
+2. Pilih **Simpan** untuk menyimpan proyek `.ckproj`. Simpan otomatis membantu memulihkan perubahan desain terakhir dari beranda.
+3. Buka **Data Peserta**, pilih CSV, Excel, atau ODS, lalu periksa pemetaan kolom dan status baris. Klik sel untuk mengedit nilainya. Pilih **Simpan Data Bersih** untuk menyimpan hasil edit ke CSV terpisah.
+4. Buka **Pratinjau** untuk memeriksa sertifikat yang dirender. Untuk membuat PDF massal, gunakan perintah CLI `generate` dengan proyek `.ckproj` dan file data asli atau CSV bersih.
+
+Untuk membangun editor dari source, siapkan Node.js 24 dan pnpm 12.31.0 selain toolchain Rust dan C++ Windows.
+
+```powershell
+pnpm install --frozen-lockfile
+pwsh -File scripts/fetch-pdfium.ps1
+pnpm check
+pnpm test
+pnpm build
+cargo test --locked --workspace
+pnpm tauri build --bundles nsis -- --locked
+```
+
+Untuk pengembangan desktop, jalankan `pnpm dev` dan `pnpm tauri dev` di dua terminal. Untuk tes browser, jalankan `pnpm exec playwright install chromium --only-shell` dan `pnpm e2e`. Mode Playwright menggunakan data fiktif.
+
+## Mulai di CLI Windows x64
 
 Ekstrak paket CLI ke satu folder dan buka PowerShell di folder itu. Gunakan `certiforge.exe` untuk menjalankan perintah dan biarkan `pdfium.dll` di sebelahnya untuk pratinjau. Contoh berikut dapat dijalankan dengan data fiktif dari repositori.
 
@@ -65,6 +88,7 @@ cargo test --locked --workspace
 
 - [crates/certiforge-core](crates/certiforge-core) menangani proyek, impor, layout, PDF, pratinjau, dan batch.
 - [crates/certiforge-cli](crates/certiforge-cli) menyediakan antarmuka baris perintah.
+- [crates/certiforge-app](crates/certiforge-app) dan [src](src) berisi shell desktop dan editor Svelte. [DESIGN.md](DESIGN.md) mencatat sistem visualnya.
 - [BRIEF.md](BRIEF.md) dan [roadmap](docs/superpowers/plans/2026-12-30-certiforge-release-roadmap.md) mencatat ruang lingkup produk dan tahapan rilis.
 - [Pengukuran alpha](docs/PERF_BUDGET.md) mencatat hasil benchmark 1.000 PDF. [ADR backend PDF](docs/adr/0001-pdf-engine.md) mencatat keputusan dan evaluasi yang masih terbuka.
 

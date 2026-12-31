@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, ImageFormat};
@@ -25,6 +25,7 @@ use crate::{
 
 const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_PIXELS: u64 = 36_000_000;
+static PDFIUM: Mutex<Option<Pdfium>> = Mutex::new(None);
 
 #[derive(Clone, Copy)]
 struct BoxPt {
@@ -297,6 +298,36 @@ pub fn raster_pdf(bytes: &[u8], page: u16, dpi: u32) -> Result<Vec<u8>> {
         "PDF tidak valid atau terlalu besar"
     );
     ensure!((36..=600).contains(&dpi), "DPI harus 36 sampai 600");
+    with_pdfium(|pdfium| {
+        let document = pdfium
+            .load_pdf_from_byte_slice(bytes, None)
+            .context("PDF rusak atau diproteksi sandi")?;
+        let page = document
+            .pages()
+            .get(page.into())
+            .context("halaman PDF tidak ditemukan")?;
+        let width = (f64::from(page.width().value) * f64::from(dpi) / 72.0).ceil();
+        let height = (f64::from(page.height().value) * f64::from(dpi) / 72.0).ceil();
+        ensure!(
+            (1.0..=20_000.0).contains(&width)
+                && (1.0..=20_000.0).contains(&height)
+                && width * height <= MAX_PIXELS as f64,
+            "raster PDF melebihi batas piksel"
+        );
+        let config = PdfRenderConfig::new()
+            .set_target_width(width as i32)
+            .set_target_height(height as i32);
+        png(page.render_with_config(&config)?.as_image()?)
+    })
+}
+
+fn with_pdfium<T>(operation: impl FnOnce(&Pdfium) -> Result<T>) -> Result<T> {
+    let mut engine = PDFIUM
+        .lock()
+        .map_err(|_| anyhow::anyhow!("PDFium tidak tersedia"))?;
+    if let Some(pdfium) = engine.as_ref() {
+        return operation(pdfium);
+    }
     let path = std::env::var_os("PDFIUM_DLL_PATH")
         .map(PathBuf::from)
         .or_else(|| {
@@ -313,26 +344,7 @@ pub fn raster_pdf(bytes: &[u8], page: u16, dpi: u32) -> Result<Vec<u8>> {
         });
     let bindings = Pdfium::bind_to_library(&path)
         .with_context(|| format!("PDFium tidak dapat dimuat dari {}", path.display()))?;
-    let pdfium = Pdfium::new(bindings);
-    let document = pdfium
-        .load_pdf_from_byte_slice(bytes, None)
-        .context("PDF rusak atau diproteksi sandi")?;
-    let page = document
-        .pages()
-        .get(page.into())
-        .context("halaman PDF tidak ditemukan")?;
-    let width = (f64::from(page.width().value) * f64::from(dpi) / 72.0).ceil();
-    let height = (f64::from(page.height().value) * f64::from(dpi) / 72.0).ceil();
-    ensure!(
-        (1.0..=20_000.0).contains(&width)
-            && (1.0..=20_000.0).contains(&height)
-            && width * height <= MAX_PIXELS as f64,
-        "raster PDF melebihi batas piksel"
-    );
-    let config = PdfRenderConfig::new()
-        .set_target_width(width as i32)
-        .set_target_height(height as i32);
-    png(page.render_with_config(&config)?.as_image()?)
+    operation(engine.insert(Pdfium::new(bindings)))
 }
 
 pub struct Planner<'a> {
