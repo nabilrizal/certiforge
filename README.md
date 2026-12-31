@@ -22,7 +22,7 @@ pnpm check
 pnpm test
 pnpm build
 cargo test --locked --workspace
-pnpm tauri build --bundles nsis -- --locked
+pnpm tauri build --bundles nsis
 ```
 
 Untuk pengembangan desktop, jalankan `pnpm dev` dan `pnpm tauri dev` di dua terminal. Untuk tes browser, jalankan `pnpm exec playwright install chromium --only-shell` dan `pnpm e2e`. Mode Playwright menggunakan data fiktif.

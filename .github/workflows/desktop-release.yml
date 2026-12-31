@@ -3,6 +3,7 @@ name: Windows desktop prerelease
 on:
   push:
     tags: ["v0.2.0-alpha.2"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +19,8 @@ jobs:
       artifact-metadata: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: refs/tags/v0.2.0-alpha.2
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
@@ -37,7 +40,16 @@ jobs:
       - run: cargo nextest run --locked --workspace
       - run: cargo deny --locked check
       - run: cargo audit --deny unsound
-      - run: pnpm tauri build --bundles nsis -- --locked
+      - name: Build locked Windows installer
+        run: |
+          $tauri = Join-Path (Get-Location) 'node_modules/.bin/tauri.cmd'
+          Push-Location crates/certiforge-app
+          try {
+            & $tauri build --bundles nsis '--' '--locked'
+            if ($LASTEXITCODE -ne 0) { throw 'Tauri installer build failed.' }
+          } finally {
+            Pop-Location
+          }
       - name: Collect installer, SBOM, and checksum
         run: |
           $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
@@ -58,5 +70,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME --verify-tag --prerelease --title 'CertiForge v0.2.0-alpha.2' --notes-file docs/releases/v0.2.0-alpha.2.md dist/CertiForge_0.2.0-alpha.2_x64-setup.exe dist/SHA256SUMS.txt dist/certiforge-desktop-sbom.cdx.json
+          gh release create v0.2.0-alpha.2 --verify-tag --prerelease --title 'CertiForge v0.2.0-alpha.2' --notes-file docs/releases/v0.2.0-alpha.2.md dist/CertiForge_0.2.0-alpha.2_x64-setup.exe dist/SHA256SUMS.txt dist/certiforge-desktop-sbom.cdx.json
           if ($LASTEXITCODE -ne 0) { throw 'GitHub prerelease publication failed.' }
