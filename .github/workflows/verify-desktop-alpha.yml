@@ -1,0 +1,52 @@
+name: Retry desktop alpha.4 installation verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  clean-install:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52999276995
+          name: certiforge-release-assets
+          path: release-assets
+      - run: ./scripts/smoke-clean-install.ps1 -Artifacts 'release-assets' -Workspace (Join-Path $env:RUNNER_TEMP 'certiforge-smoke')
+
+  publish:
+    needs: clean-install
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          sparse-checkout: docs/releases
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52999276995
+          name: certiforge-release-assets
+          path: release-assets
+      - name: Publish the verified alpha.4 binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem -LiteralPath release-assets -File | ForEach-Object FullName
+          gh release create v0.2.0-alpha.4 --verify-tag --prerelease --title 'CertiForge v0.2.0-alpha.4' --notes-file docs/releases/v0.2.0-alpha.4.md @files
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub prerelease publication failed.' }

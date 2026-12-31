@@ -1,13 +1,26 @@
 import { createRequire } from 'node:module'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { spawn } from 'node:child_process'
 
-const [driver, port, directory] = process.argv.slice(2)
+const [driver, port, directory, executable] = process.argv.slice(2)
 const { chromium } = createRequire(import.meta.url)(driver)
 const endpoint = `http://127.0.0.1:${port}`
 const attempts = 90
+const child = executable ? spawn(executable, [], {
+  cwd: join(directory, 'installed'),
+  env: {
+    ...process.env,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-gpu`
+  },
+  stdio: 'inherit'
+}) : null
 
+try {
 for (let attempt = 1; attempt <= attempts; attempt += 1) {
+  if (child?.exitCode !== null && child?.exitCode !== undefined) {
+    throw new Error(`Installed desktop exited with code ${child.exitCode}`)
+  }
   try {
     if ((await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(500) })).ok) break
   } catch (error) {
@@ -52,4 +65,7 @@ try {
   console.log('Installed desktop: WebView2, PDFium, typed cells, and project save verified.')
 } finally {
   await browser.close()
+}
+} finally {
+  if (child && child.exitCode === null) child.kill()
 }

@@ -52,21 +52,9 @@ try {
     $harness = Join-Path $Workspace 'harness'
     npm.cmd install --prefix $harness --ignore-scripts --no-fund --no-audit playwright-core@1.66.1
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Playwright smoke-test harness.' }
-    $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $Workspace 'webview'
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9294'
-    $stderr = Join-Path $Workspace 'desktop-stderr.log'
-    $stdout = Join-Path $Workspace 'desktop-stdout.log'
-    $process = Start-Process -FilePath $app -WorkingDirectory $destination -WindowStyle Hidden -PassThru -RedirectStandardError $stderr -RedirectStandardOutput $stdout
-    try {
-        node (Join-Path $PSScriptRoot 'smoke-installed.mjs') (Join-Path $harness 'node_modules/playwright-core') 9294 $Workspace
-        if ($LASTEXITCODE -ne 0) {
-            if ($process.HasExited) { Write-Output "Desktop exit code: $($process.ExitCode)" }
-            Get-Content -LiteralPath $stderr,$stdout -ErrorAction SilentlyContinue
-            throw 'Installed desktop smoke test failed.'
-        }
-    } finally {
-        if (!$process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
-    }
+    $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:LOCALAPPDATA ('CertiForge-Smoke-' + [guid]::NewGuid().ToString('N'))
+    node (Join-Path $PSScriptRoot 'smoke-installed.mjs') (Join-Path $harness 'node_modules/playwright-core') 9294 $Workspace $app
+    if ($LASTEXITCODE -ne 0) { throw 'Installed desktop smoke test failed.' }
 
     $cliPath = Join-Path $Workspace 'cli'
     Expand-Archive -LiteralPath $cli.FullName -DestinationPath $cliPath
