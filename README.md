@@ -2,7 +2,7 @@
 
 CertiForge membuat sertifikat dan dokumen massal secara offline di Windows. Gunakan template berukuran A4 atau F4, hubungkan bidang ke data peserta, lalu buat PDF per baris, laporan CSV, dan arsip ZIP.
 
-`v0.2.0-alpha.4` menambahkan pengaturan tipe dan format kolom di editor desktop. Gunakan CLI dari rilis yang sama untuk ekspor massal dengan pengaturan tersebut.
+`v0.3.0-beta.1` menambahkan ekspor langsung dari editor desktop. Aplikasi menyediakan enam template siap pakai dan antarmuka Bahasa Indonesia serta Inggris.
 
 ## Mulai di editor desktop Windows x64
 
@@ -11,7 +11,11 @@ Jalankan installer NSIS dari halaman Releases. Editor diinstal untuk pengguna sa
 1. Di **Tata Letak**, tambahkan bidang, geser di kanvas, atau ubah posisi dan ukuran melalui panel properti. Arahkan fokus ke kanvas lalu gunakan tombol panah untuk menggeser bidang. `Shift` menggeser 10 mm dan `Alt` menggeser 0,1 mm.
 2. Pilih **Simpan** untuk menyimpan proyek `.ckproj`. Simpan otomatis membantu memulihkan perubahan desain terakhir dari beranda.
 3. Buka **Data Peserta**, pilih CSV, Excel, atau ODS, lalu periksa pemetaan kolom dan status baris. Gunakan **Tipe dan Format Kolom** untuk memilih Teks, Angka, Tanggal, atau Boolean. Format angka dan tanggal tersimpan di proyek. Klik sel untuk mengedit nilai sumber, lalu gunakan **Simpan Data Bersih** untuk menyimpan hasil edit ke CSV terpisah. Pilih Teks untuk NIM dan kode dengan nol di depan.
-4. Buka **Pratinjau** untuk memeriksa sertifikat yang dirender. Untuk membuat PDF massal, gunakan perintah CLI `generate` dengan proyek `.ckproj` dan file data asli atau CSV bersih.
+4. Buka **Pratinjau** untuk melihat hasil render PDF. Cari peserta dengan nama atau nomor baris. Gunakan **Nama Terpanjang** untuk memeriksa tata letak dan **Baris dengan Masalah** untuk melihat peringatan atau kesalahan data.
+5. Buka **Ekspor**. Pilih folder tujuan, periksa contoh nama PDF, lalu pilih apakah perlu PDF gabungan dan ZIP. Jika berkas tujuan sudah ada, pilih nama baru, lewati berkas yang ada, atau timpa setelah konfirmasi.
+6. Setelah ekspor selesai, buka folder hasil atau tampilkan laporan CSV. Gunakan **Jeda** dan **Lanjutkan** saat ekspor berjalan. Jika dibatalkan, PDF yang sudah selesai tetap tersimpan. Selama hasil ekspor masih terbuka, Anda dapat melanjutkan baris yang tersisa atau mencoba ulang kegagalan penulisan dengan penomoran yang sama.
+
+Template bawaan mencakup Sertifikat Pelatihan dan Piagam Penghargaan (F4 lanskap), Surat Tugas dan Sertifikat Kursus (A4 potret), Kartu Peserta (A6 potret), serta Piagam Komunitas (F4 potret). Untuk mengganti bahasa, gunakan tombol **ID** atau **EN** di beranda. Panduan pengujian keyboard dan aksesibilitas tersedia di [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
 
 Untuk membangun editor dari source, siapkan Node.js 24 dan pnpm 12.31.0 selain toolchain Rust dan C++ Windows.
 

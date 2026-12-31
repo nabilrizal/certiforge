@@ -272,6 +272,8 @@ fn execute(command: Command) -> Result<u8> {
                 combine: combine || package.project.export.combine_pdf,
                 conflict: conflict.into(),
                 rows: selected,
+                previous: None,
+                reject_conflicts: false,
             };
             let control = Arc::new(JobControl::default());
             let signal_control = Arc::clone(&control);
@@ -281,7 +283,12 @@ fn execute(command: Command) -> Result<u8> {
                 "berhasil={} gagal={} dilewati={} dibatalkan={}",
                 result.succeeded, result.failed, result.skipped, result.cancelled
             );
-            return Ok(u8::from(result.failed > 0 || result.cancelled));
+            for error in &result.artifact_errors {
+                eprintln!("{error}");
+            }
+            return Ok(u8::from(
+                result.failed > 0 || result.cancelled || !result.artifact_errors.is_empty(),
+            ));
         }
         Command::Preview {
             input,

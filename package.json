@@ -1,6 +1,6 @@
 {
   "name": "certiforge-desktop",
-  "version": "0.2.0-alpha.4",
+  "version": "0.3.0-beta.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.31.0",
@@ -20,6 +20,7 @@
     "svelte": "^5.64.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.61.0",
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "@tauri-apps/cli": "2.13.1",

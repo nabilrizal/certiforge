@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import type { Asset, Dataset, ImportOptions, Preview, Project, Row } from './model'
+import type { Action, Conflict, ExportStatus, Inspection, PreviewCatalog, Retry } from './export-model'
 
 const testMode = import.meta.env.MODE === 'e2e'
 const call = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
@@ -29,14 +30,29 @@ export const pickDestination = async (type: 'project' | 'csv', defaultPath: stri
   return save({ defaultPath, filters: [type === 'project' ? projectFilter : csvFilter] })
 }
 
+export async function pickDirectory() {
+  if (testMode) return 'C:\\Exports'
+  const selected = await open({ multiple: false, directory: true })
+  return typeof selected === 'string' ? selected : null
+}
+
 export const backend = {
   newProject: (demo: boolean) => call<Project>('new_project', { demo }),
+  newPreset: (id: string, english: boolean) => call<Project>('new_preset', { id, english }),
   openProject: (path: string) => call<{ project: Project }>('load_project', { path }),
   restore: () => call<{ project: Project } | null>('restore_project'),
   hasRecovery: () => call<boolean>('has_recovery'),
   save: (project: Project, path: string | null) => call<void>('save_project', { project, path }),
   asset: (path: string, kind: string, page = 0) => call<Asset>('add_asset', { path, kind, page }),
   preview: (project: Project, row: number | null) => call<Preview>('get_preview', { project, row }),
+  catalog: (query: string, column: string | null) => call<PreviewCatalog>('preview_catalog', { query, column }),
+  inspectExport: (project: Project, output: string | null) => call<Inspection>('inspect_export', { project, output }),
+  startExport: (project: Project, output: string, conflict: Conflict, confirmed: boolean) =>
+    call<ExportStatus>('start_export', { project, output, conflict, confirmed }),
+  exportStatus: (id: string) => call<ExportStatus>('get_export_status', { id }),
+  controlExport: (id: string, action: Action) => call<ExportStatus>('control_export', { id, action }),
+  retryExport: (id: string, mode: Retry) => call<ExportStatus>('retry_export', { id, mode }),
+  revealExport: (id: string, report: boolean) => call<void>('reveal_export', { id, report }),
   import: (path: string | null, options: ImportOptions) => call<Dataset>('import_data', { path, options }),
   rows: (offset: number, limit: number) => call<{ rows: Row[] }>('get_rows', { offset, limit }),
   edit: (index: number, column: number | null, value: string | null, skipped: boolean | null) =>

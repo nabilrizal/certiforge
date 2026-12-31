@@ -1,7 +1,15 @@
 pub mod editor;
+mod export;
+mod presets;
 
-use certiforge_core::{ImportOptions, Project};
-use editor::{AssetInfo, DatasetPage, DatasetSummary, Editor, EditorError, OpenProject, Preview};
+use std::path::PathBuf;
+
+use certiforge_core::{ConflictPolicy, ImportOptions, Project};
+use editor::{
+    AssetInfo, DatasetPage, DatasetSummary, Editor, EditorError, OpenProject, Preview,
+    PreviewCatalog,
+};
+use export::{ExportAction, ExportJobs, ExportPreview, ExportStatus, RetryMode};
 use tauri::{Manager, Runtime, State};
 
 type Result<T> = std::result::Result<T, EditorError>;
@@ -19,6 +27,70 @@ async fn blocking<T: Send + 'static>(
 async fn new_project(state: State<'_, Editor>, demo: bool) -> Result<Project> {
     let editor = state.inner().clone();
     blocking(move || editor.new_project(demo)).await
+}
+
+#[tauri::command]
+async fn new_preset(state: State<'_, Editor>, id: String, english: bool) -> Result<Project> {
+    let editor = state.inner().clone();
+    blocking(move || editor.new_preset(&id, english)).await
+}
+
+#[tauri::command]
+async fn preview_catalog(
+    state: State<'_, Editor>,
+    query: String,
+    column: Option<String>,
+) -> Result<PreviewCatalog> {
+    let editor = state.inner().clone();
+    blocking(move || editor.preview_catalog(&query, column.as_deref())).await
+}
+
+#[tauri::command]
+async fn inspect_export(
+    state: State<'_, Editor>,
+    project: Project,
+    output: Option<PathBuf>,
+) -> Result<ExportPreview> {
+    let editor = state.inner().clone();
+    blocking(move || editor.export_input(project)?.inspect(output.as_deref())).await
+}
+
+#[tauri::command]
+async fn start_export(
+    state: State<'_, Editor>,
+    jobs: State<'_, ExportJobs>,
+    project: Project,
+    output: PathBuf,
+    conflict: ConflictPolicy,
+    confirmed: bool,
+) -> Result<ExportStatus> {
+    let editor = state.inner().clone();
+    let jobs = jobs.inner().clone();
+    blocking(move || jobs.start(editor.export_input(project)?, output, conflict, confirmed)).await
+}
+
+#[tauri::command]
+fn get_export_status(jobs: State<'_, ExportJobs>, id: String) -> Result<ExportStatus> {
+    Ok(jobs.status(&id)?)
+}
+
+#[tauri::command]
+fn control_export(
+    jobs: State<'_, ExportJobs>,
+    id: String,
+    action: ExportAction,
+) -> Result<ExportStatus> {
+    Ok(jobs.control(&id, action)?)
+}
+
+#[tauri::command]
+fn retry_export(jobs: State<'_, ExportJobs>, id: String, mode: RetryMode) -> Result<ExportStatus> {
+    Ok(jobs.retry(&id, mode)?)
+}
+
+#[tauri::command]
+fn reveal_export(jobs: State<'_, ExportJobs>, id: String, report: bool) -> Result<()> {
+    Ok(jobs.reveal(&id, report)?)
 }
 
 #[tauri::command]
@@ -126,13 +198,29 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(focus_primary))
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.state::<ExportJobs>().is_active()
+            {
+                api.prevent_close();
+            }
+        })
         .setup(|app| {
             let autosave = app.path().app_local_data_dir()?.join("autosave");
             app.manage(Editor::new(autosave));
+            app.manage(ExportJobs::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             new_project,
+            new_preset,
+            preview_catalog,
+            inspect_export,
+            start_export,
+            get_export_status,
+            control_export,
+            retry_export,
+            reveal_export,
             load_project,
             restore_project,
             has_recovery,

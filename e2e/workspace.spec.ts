@@ -61,7 +61,7 @@ test('imports sample or file data, reparses, edits and skips rows', async ({ pag
 
 test('restores the last editor step and keeps the English preference', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Ubah bahasa ke Inggris' }).click()
+  await page.getByRole('button', { name: /Ubah bahasa ke Inggris/ }).click()
   await page.getByRole('button', { name: /Training Certificate/ }).click()
   await page.getByRole('button', { name: 'Continue to Participant Data' }).click()
   await expect(page.getByRole('status')).toHaveText('Autosaved')

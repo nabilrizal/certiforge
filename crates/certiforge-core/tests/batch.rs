@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use certiforge_core::{
-    BatchOptions, ConflictPolicy, DataRow, Dataset, JobControl, Planner, ProjectPackage, Template,
-    ValidationOptions, run_batch, validate_rows,
+    BatchOptions, BatchPhase, ConflictPolicy, DataRow, Dataset, JobControl, Planner,
+    ProjectPackage, Template, ValidationOptions, run_batch, run_batch_with_progress, validate_rows,
 };
 
 fn dataset(length: u32) -> Dataset {
@@ -14,6 +14,76 @@ fn dataset(length: u32) -> Dataset {
                 values: vec![format!("Peserta {index}"), "Pelatihan".into()],
             })
             .collect(),
+    }
+}
+
+#[test]
+fn continuation_keeps_completed_pdfs_in_report_and_zip() {
+    let folder = tempfile::tempdir().unwrap();
+    let out = folder.path().join("out");
+    let package = ProjectPackage::new(Template::demo());
+    let planner = Planner::new(&package, folder.path()).unwrap();
+    let data = dataset(3);
+    let report = validate_rows(&planner, &data, ValidationOptions::default()).unwrap();
+    let options = BatchOptions {
+        zip: true,
+        combine: true,
+        ..Default::default()
+    };
+    let control = JobControl::default();
+    let first = run_batch_with_progress(
+        &planner,
+        &data,
+        &report,
+        &out,
+        &options,
+        &control,
+        |state| {
+            if matches!(state.phase, BatchPhase::Writing) && state.done == 1 {
+                control.cancel();
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(first.pending_rows, [3, 4]);
+    assert!(first.cancelled);
+    std::fs::write(out.join("gabungan.pdf"), b"existing file").unwrap();
+    let resume = BatchOptions {
+        rows: Some(first.pending_rows.clone()),
+        previous: Some(first),
+        ..options
+    };
+    let result = run_batch(
+        &planner,
+        &data,
+        &report,
+        &out,
+        &resume,
+        &JobControl::default(),
+    )
+    .unwrap();
+    assert_eq!(result.succeeded, 2);
+    assert!(result.pending_rows.is_empty());
+    assert!(result.artifact_errors.is_empty());
+    assert_eq!(
+        std::fs::read(out.join("gabungan.pdf")).unwrap(),
+        b"existing file"
+    );
+    assert!(
+        std::fs::read(out.join("gabungan_2.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    let csv = std::fs::read_to_string(out.join("laporan-ekspor.csv")).unwrap();
+    let mut zip =
+        zip::ZipArchive::new(std::fs::File::open(out.join("sertifikat.zip")).unwrap()).unwrap();
+    for name in [
+        "Peserta 1_0001.pdf",
+        "Peserta 2_0002.pdf",
+        "Peserta 3_0003.pdf",
+    ] {
+        assert!(csv.contains(name));
+        assert!(zip.by_name(name).is_ok());
     }
 }
 

@@ -9,6 +9,9 @@
   import Stage from './lib/editor/Stage.svelte'
   import Measure from './lib/editor/Measure.svelte'
   import ColumnSettings from './lib/editor/ColumnSettings.svelte'
+  import ExportStep from './lib/editor/ExportStep.svelte'
+  import PreviewStep from './lib/editor/PreviewStep.svelte'
+  import presets from './lib/editor/presets.json'
   import { backend, errorMessage, pickDestination, pickFile } from './lib/editor/bridge'
   import { defaultOptions, fieldKinds, newField, paper, placeholderNames, projectCopy, suggestMapping } from './lib/editor/model'
   import type { ColumnFormat, Dataset, Field, ImportOptions, Kind, Preview, Project, Row } from './lib/editor/model'
@@ -28,6 +31,7 @@
   let error = $state('')
   let notice = $state('')
   let busy = $state(false)
+  let exportBusy = $state(false)
   let dirty = $state(false)
   let preview = $state<Preview | null>(null)
   let previewProblem = $state('')
@@ -73,6 +77,7 @@
     try { recent = JSON.parse(localStorage.getItem('certiforge-recent') ?? '[]') }
     catch { recent = [] }
     locale = localStorage.getItem('certiforge-language') === 'en' ? 'en' : 'id'
+    document.documentElement.lang = locale
     backend.hasRecovery().then(value => { recovery = value }).catch(() => {})
   })
 
@@ -99,7 +104,7 @@
   function refreshPreview() {
     const request = ++previewRequest
     clearTimeout(previewTimer)
-    if (!project || step === 1) return
+    if (!project || step === 1 || step === 3) return
     const snapshot = projectCopy(project)
     const row = step === 2 ? previewRow : null
     previewTimer = setTimeout(async () => {
@@ -227,6 +232,7 @@
   }
 
   function backHome() {
+    if (exportBusy) return
     if (!project) return
     if (dirty && !window.confirm(tr('Kembali ke beranda? Perubahan terakhir dapat dipulihkan dari simpan otomatis.',
       'Return home? Recent changes can be restored from autosave.'))) return
@@ -333,6 +339,7 @@
   }
 
   function keyboard(event: KeyboardEvent) {
+    if (exportBusy) return
     if (!project || event.defaultPrevented) return
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
@@ -362,9 +369,10 @@
   }
 
   function go(index: number) {
-    if (!project) return
+    if (!project || exportBusy) return
     if (index === 1 && !project.template.fields.some(field => field.type === 'data')) return
-    if (index === 2 && !dataset) return
+    if (index === 3 && (!dataset || dataset.ready + dataset.warning === 0)) return
+    if (index === 2) previewRow = null
     step = index
     project.ui.currentStep = index + 1
     project.ui.furthestStep = Math.max(project.ui.furthestStep, index + 1)
@@ -474,7 +482,7 @@
   <div class="home">
     <header class="home-header">
       <div class="brand">{@render brand()}</div>
-      <button class="button quiet" onclick={language} aria-label={tr('Ubah bahasa ke Inggris','Switch language to Indonesian')}>{locale.toUpperCase()} <ChevronDown size={14} /></button>
+      <button class="button quiet" onclick={language} aria-label={tr('ID · Ubah bahasa ke Inggris','EN · Switch language to Indonesian')}>{locale.toUpperCase()} <ChevronDown size={14} /></button>
     </header>
     <main class="home-main">
       <section class="welcome">
@@ -515,8 +523,14 @@
         </section>
         <section>
           <div class="section-heading"><h2>{tr('Template Siap Pakai','Starter Templates')}</h2></div>
-          <button class="starter" disabled={busy} onclick={() => create(true)}><span class="starter-icon"><LayoutTemplate size={22} /></span>
-            <span><strong>{tr('Sertifikat Pelatihan','Training Certificate')}</strong><small>F4 · {tr('Lanskap','Landscape')}</small></span><ArrowRight size={18} /></button>
+          <div class="starter-list">
+            {#each presets as preset (preset.id)}
+              <button class="starter" disabled={busy} onclick={() => perform(async () => accept(await backend.newPreset(preset.id, locale === 'en'), null))}>
+                <span class="starter-icon"><LayoutTemplate size={22} /></span>
+                <span><strong>{tr(preset.title, preset.titleEn)}</strong><small>{preset.paper} · {preset.width > preset.height ? tr('Lanskap','Landscape') : tr('Potret','Portrait')}</small></span><ArrowRight size={18} />
+              </button>
+            {/each}
+          </div>
         </section>
       </div>
     </main>
@@ -525,16 +539,16 @@
 {:else}
   <div class="workspace">
     <header class="toolbar">
-      <button class="tool" aria-label={tr('Beranda','Home')} title={tr('Beranda','Home')} onclick={backHome}><ArrowLeft size={19} /></button>
+      <button class="tool" aria-label={tr('Beranda','Home')} title={tr('Beranda','Home')} disabled={exportBusy} onclick={backHome}><ArrowLeft size={19} /></button>
       <div class="toolbar-name"><strong>{project.template.name}</strong><small>{projectPath ? shortName(projectPath) : tr('Proyek baru','New project')}</small></div>
       <nav class="steps" aria-label={tr('Langkah proyek','Project steps')}>
         {#each [tr('Tata Letak','Layout'), tr('Data Peserta','Participant Data'), tr('Pratinjau','Preview'), tr('Ekspor','Export')] as label, index}
-          <button class={{ current: step === index }} aria-current={step === index ? 'step' : undefined} disabled={index === 3 || (index === 1 && !project.template.fields.some(field => field.type === 'data')) || (index === 2 && !dataset)} onclick={() => go(index)}>
+          <button class={{ current: step === index }} aria-current={step === index ? 'step' : undefined} disabled={busy || exportBusy || (index === 1 && !project.template.fields.some(field => field.type === 'data')) || (index === 3 && (!dataset || dataset.ready + dataset.warning === 0))} onclick={() => go(index)}>
             <span>{index + 1}</span>{label}
           </button>
         {/each}
       </nav>
-      <button class="button compact" onclick={() => saveProject()} disabled={busy} title="Ctrl+S"><Save size={16} />{tr('Simpan','Save')}</button>
+      <button class="button compact" onclick={() => saveProject()} disabled={busy || exportBusy} title="Ctrl+S"><Save size={16} />{tr('Simpan','Save')}</button>
     </header>
 
     {#if error}<div class="alert top-alert" role="alert">{error}<button class="tool" title={tr('Tutup','Close')} aria-label={tr('Tutup','Close')} onclick={() => error = ''}><X size={17} /></button></div>{/if}
@@ -579,7 +593,7 @@
             </div>
             <div class="tool-cluster">
               <button class="tool" aria-label={tr('Perkecil','Zoom out')} onclick={() => zoom = Math.max(0.4, zoom - .15)}><Minus size={17} /></button>
-              <button class="tool zoom-level" aria-label={tr('Paskan halaman','Fit page')} onclick={() => zoom = 1}>{Math.round(zoom * 100)}%</button>
+              <button class="tool zoom-level" aria-label={`${Math.round(zoom * 100)}% · ${tr('Paskan halaman','Fit page')}`} onclick={() => zoom = 1}>{Math.round(zoom * 100)}%</button>
               <button class="tool" aria-label={tr('Perbesar','Zoom in')} onclick={() => zoom = Math.min(3, zoom + .15)}><Plus size={17} /></button>
             </div>
           </div>
@@ -819,28 +833,27 @@
           </div>
         </aside>
       </main>
+    {:else if step === 2}
+      <PreviewStep {locale} hasData={!!dataset} sample={!source} column={project.data.mapping.nama ?? null} row={previewRow} {preview}
+        problem={previewProblem} onSelect={(row) => { previewRow = row; preview = null; previewProblem = ''; refreshPreview() }} />
     {:else}
-      <main class="preview-layout">
-        <div class="preview-page-controls"><h1>{tr('Pratinjau','Preview')}</h1><label class="control">{tr('Peserta','Participant')}<select value={previewRow ?? ''} onchange={(event) => {
-          previewRow = event.currentTarget.value ? Number(event.currentTarget.value) : null; refreshPreview()
-        }}><option value="">{tr('Data contoh','Sample data')}</option>{#each rows.filter(row => row.status === 'ready' || row.status === 'warning') as row}<option value={row.index}>{row.values[0]} · #{row.index}</option>{/each}</select></label></div>
-        {#if preview?.pngBase64}<img class="final-preview" src={`data:image/png;base64,${preview.pngBase64}`} alt={tr('Pratinjau PDF sertifikat','Certificate PDF preview')} />
-        {:else if previewProblem}<p role="status">{previewProblem}</p>
-        {:else}<p role="status">{tr('Menyiapkan pratinjau…','Preparing preview…')}</p>{/if}
-        <p class="muted">{tr('Untuk ekspor batch di versi ini, simpan proyek dan gunakan CLI CertiForge.', 'For batch export in this version, save the project and use CertiForge CLI.')}</p>
-      </main>
+      <ExportStep {locale} {project} onSettings={(settings) => {
+        if (project) { project.export = settings; dirty = true; scheduleSave() }
+      }} onBusy={(value) => exportBusy = value} />
     {/if}
 
     <footer class="editor-footer">
       <span role="status">{busy ? tr('Memproses…','Working…') : notice || (dirty ? tr('Perubahan proyek','Project changes') : '')}</span>
       <div>
-        {#if step > 0}<button class="button" onclick={() => go(step - 1)}><ChevronLeft size={17} />{tr('Kembali','Back')}</button>{/if}
-        <button class="button quiet" disabled={busy} onclick={() => saveProject(true)}>{tr('Simpan & Keluar','Save & Close')}</button>
+        {#if step > 0}<button class="button" disabled={exportBusy || (step === 2 && !project.template.fields.some(field => field.type === 'data'))} onclick={() => go(step - 1)}><ChevronLeft size={17} />{tr('Kembali','Back')}</button>{/if}
+        <button class="button quiet" disabled={busy || exportBusy} onclick={() => saveProject(true)}>{tr('Simpan & Keluar','Save & Close')}</button>
         {#if step === 0}
           <button class="button primary" title={project.template.fields.some(field => field.type === 'data') ? '' : tr('Tambahkan bidang Teks Data','Add a Data Text field')}
             disabled={!project.template.fields.some(field => field.type === 'data') || busy} onclick={() => go(1)}>{tr('Lanjut ke Data Peserta','Continue to Participant Data')}<ArrowRight size={17} /></button>
         {:else if step === 1}
-          <button class="button primary" disabled={!dataset || dataset.ready + dataset.warning === 0 || busy} onclick={() => go(2)}>{tr('Lanjut ke Pratinjau','Continue to Preview')}<ArrowRight size={17} /></button>
+          <button class="button primary" disabled={busy} onclick={() => go(2)}>{tr('Lanjut ke Pratinjau','Continue to Preview')}<ArrowRight size={17} /></button>
+        {:else if step === 2}
+          <button class="button primary" disabled={!dataset || dataset.ready + dataset.warning === 0 || busy} onclick={() => go(3)}>{tr('Lanjut ke Ekspor','Continue to Export')}<ArrowRight size={17} /></button>
         {/if}
       </div>
     </footer>

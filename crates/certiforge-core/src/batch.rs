@@ -129,7 +129,8 @@ pub fn validate_rows(
     Ok(report)
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ConflictPolicy {
     #[default]
     Rename,
@@ -150,6 +151,12 @@ pub struct JobControl {
 }
 
 impl JobControl {
+    pub fn is_cancelled(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .cancelled
+    }
     pub fn pause(&self, paused: bool) {
         self.state
             .lock()
@@ -176,15 +183,17 @@ impl JobControl {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct BatchOptions {
     pub zip: bool,
     pub combine: bool,
     pub conflict: ConflictPolicy,
     pub rows: Option<Vec<u32>>,
+    pub previous: Option<BatchResult>,
+    pub reject_conflicts: bool,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchResult {
     pub succeeded: usize,
@@ -193,6 +202,43 @@ pub struct BatchResult {
     pub cancelled: bool,
     pub pdf_bytes: u64,
     pub output: Vec<PathBuf>,
+    pub failed_rows: Vec<u32>,
+    pub pending_rows: Vec<u32>,
+    pub report_path: Option<PathBuf>,
+    pub made_zip: bool,
+    pub made_combined: bool,
+    pub issues: Vec<BatchIssue>,
+    pub artifact_errors: Vec<String>,
+    #[serde(skip)]
+    records: BTreeRecords,
+    #[serde(skip)]
+    directory: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchIssue {
+    pub row: u32,
+    pub filename: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BatchPhase {
+    Preparing,
+    Writing,
+    Combining,
+    Archiving,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchProgress {
+    pub phase: BatchPhase,
+    pub done: usize,
+    pub total: usize,
+    pub failed: usize,
 }
 
 fn unique_name(name: &str, occupied: &HashMap<String, String>) -> String {
@@ -207,6 +253,22 @@ fn unique_name(name: &str, occupied: &HashMap<String, String>) -> String {
             return candidate;
         }
         index += 1;
+    }
+}
+
+fn destination(
+    directory: &Path,
+    name: &str,
+    occupied: &HashMap<String, String>,
+    conflict: ConflictPolicy,
+) -> Option<(PathBuf, bool)> {
+    match (occupied.get(&name.to_lowercase()), conflict) {
+        (Some(_), ConflictPolicy::Skip) => None,
+        (Some(existing), ConflictPolicy::Overwrite) => Some((directory.join(existing), true)),
+        (Some(_), ConflictPolicy::Rename) => {
+            Some((directory.join(unique_name(name, occupied)), false))
+        }
+        (None, _) => Some((directory.join(name), false)),
     }
 }
 
@@ -256,6 +318,18 @@ pub fn run_batch(
     options: &BatchOptions,
     control: &JobControl,
 ) -> Result<BatchResult> {
+    run_batch_with_progress(planner, data, report, directory, options, control, |_| {})
+}
+
+pub fn run_batch_with_progress(
+    planner: &Planner<'_>,
+    data: &Dataset,
+    report: &ValidationReport,
+    directory: &Path,
+    options: &BatchOptions,
+    control: &JobControl,
+    mut progress: impl FnMut(BatchProgress),
+) -> Result<BatchResult> {
     ensure!(
         data.rows.len() == report.rows.len()
             && data
@@ -279,6 +353,20 @@ pub fn run_batch(
         let name = entry?.file_name().to_string_lossy().into_owned();
         occupied.insert(name.to_lowercase(), name);
     }
+    if options.reject_conflicts {
+        let conflict = |name: &str| occupied.contains_key(&name.to_lowercase());
+        ensure!(
+            !report
+                .rows
+                .iter()
+                .filter_map(|row| row.planned_name.as_deref())
+                .any(conflict)
+                && !conflict(REPORT)
+                && !(options.zip && conflict(ARCHIVE))
+                && !(options.combine && conflict(COMBINED)),
+            "folder berisi berkas tujuan baru; periksa dan konfirmasikan lagi"
+        );
+    }
     let selected_rows = options
         .rows
         .as_ref()
@@ -288,9 +376,29 @@ pub fn run_batch(
             .as_ref()
             .is_none_or(|rows| rows.contains(&row))
     };
-    let mut records = BTreeRecords::new();
     let mut result = BatchResult::default();
+    let mut records = BTreeRecords::default();
+    if let Some(previous) = &options.previous {
+        ensure!(
+            previous.directory == directory,
+            "laporan ekspor sebelumnya berasal dari folder yang berbeda"
+        );
+        records = previous.records.clone();
+        result.failed_rows = previous
+            .failed_rows
+            .iter()
+            .copied()
+            .filter(|row| !selected(*row))
+            .collect();
+        result.pending_rows = previous
+            .pending_rows
+            .iter()
+            .copied()
+            .filter(|row| !selected(*row))
+            .collect();
+    }
     let mut work = Vec::new();
+    let total = report.rows.iter().filter(|row| selected(row.row)).count();
     // Reserve all planned names so a rename cannot take a later row's stable name.
     let mut used = occupied.clone();
     for entry in &report.rows {
@@ -352,12 +460,28 @@ pub fn run_batch(
             overwrite,
         });
     }
-    if !work.is_empty() {
+    let publish = |phase, result: &BatchResult, callback: &mut dyn FnMut(BatchProgress)| {
+        callback(BatchProgress {
+            phase,
+            total,
+            done: result.succeeded + result.skipped + result.failed,
+            failed: result.failed,
+        });
+    };
+    publish(BatchPhase::Preparing, &result, &mut progress);
+    if !work.is_empty() && !control.is_cancelled() {
         let mut bytes = 0u64;
         let sample = work.len().min(3);
         for row in work.iter().take(sample) {
-            let (_, page) = planner.plan(data, &data.rows[row.index], row.sequence)?;
-            bytes += KrillaBackend.render(&[page])?.len() as u64;
+            if !control.running() {
+                break;
+            }
+            if let Ok(bytes_for_row) = planner
+                .plan(data, &data.rows[row.index], row.sequence)
+                .and_then(|(_, page)| KrillaBackend.render(&[page]))
+            {
+                bytes += bytes_for_row.len() as u64;
+            }
         }
         let copies = 1 + u64::from(options.zip) + u64::from(options.combine);
         let estimate = (bytes / sample as u64) * work.len() as u64 * copies * 12 / 10;
@@ -368,6 +492,7 @@ pub fn run_batch(
     }
     let mut io_failures = 0;
     let mut interrupted = false;
+    publish(BatchPhase::Writing, &result, &mut progress);
     for chunk in work.chunks(8) {
         if interrupted || !control.running() {
             break;
@@ -404,25 +529,30 @@ pub fn run_batch(
                     Err(error) => {
                         io_failures += 1;
                         result.failed += 1;
+                        result.failed_rows.push(row.source);
                         records.insert(row.source, row.name.clone(), "gagal", format!("{error:#}"));
                     }
                 },
                 Err(error) => {
                     io_failures = 0;
                     result.failed += 1;
+                    result.failed_rows.push(row.source);
                     records.insert(row.source, row.name.clone(), "gagal", format!("{error:#}"));
                 }
             }
+            publish(BatchPhase::Writing, &result, &mut progress);
         }
     }
-    result.cancelled = !control.running();
+    result.cancelled = control.is_cancelled();
     for row in &work {
         if !records.rows.contains_key(&row.source) {
             let failed = !result.cancelled;
             if failed {
                 result.failed += 1;
+                result.failed_rows.push(row.source);
             } else {
                 result.skipped += 1;
+                result.pending_rows.push(row.source);
             }
             records.insert(
                 row.source,
@@ -437,36 +567,98 @@ pub fn run_batch(
             );
         }
     }
-    let report_file = directory.join(REPORT);
-    atomic_write(&report_file, true, |file| records.write(file))?;
-    let combined = directory.join(COMBINED);
-    let mut combined_written = false;
-    if options.combine && !result.cancelled {
-        let mut pages = Vec::new();
-        for (row, entry) in data.rows.iter().zip(&report.rows) {
-            if let Some(sequence) = entry.export_sequence {
-                // Combine the full validation snapshot, including rows outside a retry subset.
-                let (_, page) = planner.plan(data, row, sequence)?;
-                pages.push(page);
-            }
-        }
-        if !pages.is_empty() {
-            let bytes = KrillaBackend.render(&pages)?;
-            atomic_write(&combined, true, |file| Ok(file.write_all(&bytes)?))?;
-            combined_written = true;
+    let report_destination = options
+        .previous
+        .as_ref()
+        .and_then(|previous| previous.report_path.clone())
+        .map(|path| (path, true))
+        .or_else(|| destination(&directory, REPORT, &occupied, options.conflict));
+    if let Some((path, overwrite)) = report_destination {
+        match atomic_write(&path, overwrite, |file| records.write(file)) {
+            Ok(()) => result.report_path = Some(path),
+            Err(error) => result.artifact_errors.push(format!("{REPORT}: {error:#}")),
         }
     }
-    if options.zip && !result.cancelled {
-        atomic_write(&directory.join(ARCHIVE), true, |file| {
+    result.issues = records
+        .rows
+        .iter()
+        .filter(|(_, (_, status, _))| *status == "gagal")
+        .take(200)
+        .map(|(row, (filename, _, message))| BatchIssue {
+            row: *row,
+            filename: filename.clone(),
+            message: message.clone(),
+        })
+        .collect();
+    let successful = |row| {
+        records
+            .rows
+            .get(&row)
+            .filter(|(_, status, _)| *status == "berhasil")
+    };
+    let completed: Vec<_> = report
+        .rows
+        .iter()
+        .filter_map(|row| successful(row.row).map(|(name, _, _)| directory.join(name)))
+        .collect();
+    let mut combined = None;
+    if options.combine
+        && !result.cancelled
+        && let Some((path, overwrite)) =
+            destination(&directory, COMBINED, &occupied, options.conflict)
+    {
+        publish(BatchPhase::Combining, &result, &mut progress);
+        let writing = (|| -> Result<bool> {
+            let mut pages = Vec::new();
+            for (row, entry) in data.rows.iter().zip(&report.rows) {
+                if !control.running() {
+                    return Ok(false);
+                }
+                if successful(entry.row).is_some()
+                    && let Some(sequence) = entry.export_sequence
+                {
+                    let (_, page) = planner.plan(data, row, sequence)?;
+                    pages.push(page);
+                }
+            }
+            if pages.is_empty() {
+                return Ok(false);
+            }
+            let bytes = KrillaBackend.render(&pages)?;
+            if control.running() {
+                atomic_write(&path, overwrite, |file| Ok(file.write_all(&bytes)?))?;
+                return Ok(true);
+            }
+            Ok(false)
+        })();
+        match writing {
+            Ok(true) => {
+                result.made_combined = true;
+                combined = Some(path);
+            }
+            Ok(false) => {}
+            Err(error) => result
+                .artifact_errors
+                .push(format!("{COMBINED}: {error:#}")),
+        }
+        result.cancelled = control.is_cancelled();
+    }
+    if options.zip
+        && !result.cancelled
+        && let Some((archive, overwrite)) =
+            destination(&directory, ARCHIVE, &occupied, options.conflict)
+    {
+        publish(BatchPhase::Archiving, &result, &mut progress);
+        let writing = atomic_write(&archive, overwrite, |file| {
             let mut zip = ZipWriter::new(file);
             let options =
                 SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-            for path in result
-                .output
+            for path in completed
                 .iter()
-                .chain(std::iter::once(&report_file))
-                .chain(combined_written.then_some(&combined))
+                .chain(result.report_path.iter())
+                .chain(combined.iter())
             {
+                ensure!(control.running(), "ekspor dibatalkan");
                 zip.start_file(
                     path.file_name()
                         .and_then(|name| name.to_str())
@@ -476,23 +668,28 @@ pub fn run_batch(
                 io::copy(&mut File::open(path)?, &mut zip)?;
             }
             zip.finish()?;
+            ensure!(control.running(), "ekspor dibatalkan");
             Ok(())
-        })?;
+        });
+        result.cancelled = control.is_cancelled();
+        if !result.cancelled {
+            match writing {
+                Ok(()) => result.made_zip = true,
+                Err(error) => result.artifact_errors.push(format!("{ARCHIVE}: {error:#}")),
+            }
+        }
     }
+    result.records = records;
+    result.directory = directory;
     Ok(result)
 }
 
+#[derive(Debug, Default, Clone)]
 struct BTreeRecords {
     rows: std::collections::BTreeMap<u32, (String, &'static str, String)>,
 }
 
 impl BTreeRecords {
-    fn new() -> Self {
-        Self {
-            rows: std::collections::BTreeMap::new(),
-        }
-    }
-
     fn insert(&mut self, index: u32, filename: String, status: &'static str, message: String) {
         self.rows.insert(index, (filename, status, message));
     }

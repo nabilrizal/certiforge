@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::export::ExportInput;
 use anyhow::{Context, Result, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -108,6 +109,21 @@ pub struct RowDto {
     issues: Vec<String>,
 }
 
+#[derive(Serialize, Clone)]
+pub struct PreviewRow {
+    index: u32,
+    name: String,
+    status: Option<RowStatus>,
+    issues: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct PreviewCatalog {
+    rows: Vec<PreviewRow>,
+    longest: Option<PreviewRow>,
+    problem: Option<PreviewRow>,
+}
+
 impl Editor {
     pub fn new(path: PathBuf) -> Self {
         Self {
@@ -138,6 +154,88 @@ impl Editor {
             ..Workspace::default()
         };
         Ok(project)
+    }
+
+    pub fn new_preset(&self, id: &str, english: bool) -> Result<Project> {
+        let package = crate::presets::package(id, english)?;
+        *self.work()? = Workspace {
+            project_id: package.project.template.id.clone(),
+            assets: package.assets,
+            data: None,
+        };
+        Ok(package.project)
+    }
+
+    pub fn export_input(&self, project: Project) -> Result<ExportInput> {
+        let work = self.work()?;
+        let package = project_package(&work, project)?;
+        let session = work.data.as_ref().context("belum ada data peserta")?;
+        let mut data = session.data.clone();
+        data.rows
+            .retain(|row| !session.skipped.contains(&row.index));
+        Ok(ExportInput {
+            package,
+            data,
+            source_directory: session.directory()?,
+            skipped: session.skipped.len(),
+        })
+    }
+
+    pub fn preview_catalog(&self, query: &str, column: Option<&str>) -> Result<PreviewCatalog> {
+        let work = self.work()?;
+        let session = work.data.as_ref().context("belum ada data peserta")?;
+        let column = session
+            .data
+            .headers
+            .iter()
+            .position(|header| Some(header.as_str()) == column.or(Some("nama")))
+            .unwrap_or(0);
+        let query = query.trim().to_lowercase();
+        let mut rows = Vec::new();
+        let mut longest: Option<PreviewRow> = None;
+        let mut longest_length = 0;
+        let mut problem: Option<PreviewRow> = None;
+        for row in &session.data.rows {
+            let name = row.values.get(column).map_or("", String::as_str);
+            let validation = session.validation.get(&row.index);
+            let status = if session.skipped.contains(&row.index) {
+                Some(RowStatus::Skipped)
+            } else {
+                validation.map(|(status, _)| *status)
+            };
+            let dto = || PreviewRow {
+                index: row.index,
+                name: name.to_owned(),
+                status,
+                issues: validation
+                    .map(|(_, issues)| issues.clone())
+                    .unwrap_or_default(),
+            };
+            if rows.len() < 100
+                && (name.to_lowercase().contains(&query)
+                    || row.index.to_string() == query.trim_start_matches('#'))
+            {
+                rows.push(dto());
+            }
+            if matches!(status, Some(RowStatus::Ready | RowStatus::Warning)) {
+                let length = name.chars().count();
+                if longest.is_none() || length > longest_length {
+                    longest_length = length;
+                    longest = Some(dto());
+                }
+            }
+            if (status == Some(RowStatus::Warning) && problem.is_none())
+                || (status == Some(RowStatus::Error)
+                    && problem.as_ref().is_none_or(|row| row.status != status))
+            {
+                problem = Some(dto());
+            }
+        }
+        Ok(PreviewCatalog {
+            rows,
+            longest,
+            problem,
+        })
     }
 
     pub fn load_project(&self, path: &Path) -> Result<OpenProject> {

@@ -1,0 +1,8 @@
+[
+  {"id":"pelatihan-f4-lanskap","title":"Sertifikat Pelatihan","titleEn":"Training Certificate","paper":"F4","width":330,"height":215,"accent":[29,99,93]},
+  {"id":"piagam-f4-lanskap","title":"Piagam Penghargaan","titleEn":"Award Certificate","paper":"F4","width":330,"height":215,"accent":[150,96,35]},
+  {"id":"surat-tugas-a4","title":"Surat Tugas","titleEn":"Assignment Letter","paper":"A4","width":210,"height":297,"accent":[39,74,120]},
+  {"id":"kursus-a4","title":"Sertifikat Kursus","titleEn":"Course Certificate","paper":"A4","width":210,"height":297,"accent":[102,56,125]},
+  {"id":"kartu-peserta-a6","title":"Kartu Peserta","titleEn":"Participant Card","paper":"A6","width":105,"height":148,"accent":[32,102,71]},
+  {"id":"piagam-komunitas-f4","title":"Piagam Komunitas","titleEn":"Community Award","paper":"F4","width":215,"height":330,"accent":[146,57,65]}
+]

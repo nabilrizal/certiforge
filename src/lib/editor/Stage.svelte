@@ -78,16 +78,18 @@
   <div class="stage-pad" style:min-width={`${Math.max(100, zoom * 100)}%`}>
     <div class="stage-grid" style:width={`${Math.min(100, zoom * 100)}%`}>
       <span class="ruler-origin">mm</span>
-      <button class="ruler ruler-x" aria-label={`${label} X`} title={`${label} X`} onclick={(event) => addGuide(event, template.page.width, 'v')}>
+      <div class="ruler ruler-x">
         {#each Array.from({ length: Math.ceil(template.page.width / 1000) }, (_, index) => index) as tick}
-          <i class={{ major: tick % 5 === 0 }} style:left={`${tick * 100000 / template.page.width}%`}>{tick % 5 === 0 ? tick * 10 : ''}</i>
+          <i aria-hidden="true" class={{ major: tick % 5 === 0 }} style:left={`${tick * 100000 / template.page.width}%`}>{tick % 5 === 0 ? tick * 10 : ''}</i>
         {/each}
-      </button>
-      <button class="ruler ruler-y" aria-label={`${label} Y`} title={`${label} Y`} onclick={(event) => addGuide(event, template.page.height, 'h')}>
+        <button aria-label={`${label} X`} title={`${label} X`} onclick={(event) => addGuide(event, template.page.width, 'v')}></button>
+      </div>
+      <div class="ruler ruler-y">
         {#each Array.from({ length: Math.ceil(template.page.height / 1000) }, (_, index) => index) as tick}
-          <i class={{ major: tick % 5 === 0 }} style:top={`${tick * 100000 / template.page.height}%`}>{tick % 5 === 0 ? tick * 10 : ''}</i>
+          <i aria-hidden="true" class={{ major: tick % 5 === 0 }} style:top={`${tick * 100000 / template.page.height}%`}>{tick % 5 === 0 ? tick * 10 : ''}</i>
         {/each}
-      </button>
+        <button aria-label={`${label} Y`} title={`${label} Y`} onclick={(event) => addGuide(event, template.page.height, 'h')}></button>
+      </div>
       <div bind:this={pageElement} class="sheet" style:aspect-ratio={`${template.page.width} / ${template.page.height}`}>
         {#if preview?.pngBase64}
           <img class="raster" src={`data:image/png;base64,${preview.pngBase64}`} alt="" draggable="false" />
@@ -99,6 +101,7 @@
         {#each template.fields.filter(field => field.visible) as field (field.id)}
           {const current = $derived(gesture?.id === field.id ? live : null)}
           {const box = $derived(current?.box ?? field)}
+          {const liveLabel = $derived(fieldName(field).replace('{{nama}}', 'Budi Santoso'))}
           <div class={['field', { chosen: selected.includes(field.id), locked: field.locked }]}
             data-testid="canvas-field" data-x={box.x} data-y={box.y}
             style:left={`${box.x * 100 / template.page.width}%`} style:top={`${box.y * 100 / template.page.height}%`}
@@ -110,14 +113,15 @@
                 else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); confirmEdit(field.id) }
               }}></textarea>
             {:else}
-              <button class="field-hit" aria-label={field.name} aria-pressed={selected.includes(field.id)}
+              <button class="field-hit" aria-label={!preview?.pngBase64 && !field.source && field.type !== 'qr' && liveLabel !== field.name
+                ? `${field.name} · ${liveLabel}` : field.name} aria-pressed={selected.includes(field.id)}
                 onpointerdown={(event) => begin(event, field, 'drag')} onpointermove={move} onpointerup={() => stop(false)}
                 onpointercancel={() => stop(true)} onclick={(event) => { if (event.detail === 0) select(field.id, event.shiftKey) }}
                 ondblclick={() => edit(field)}>
                 {#if !preview?.pngBase64}
                   {#if field.type === 'qr'}<QrCode size={28} />
                   {:else if field.source}<Image size={22} />
-                  {:else}<span class="live-text" style:font-size={`${(field.style?.fontSize ?? 2400) * (25.4 / 72) * 100 / template.page.width}cqw`}>{fieldName(field).replace('{{nama}}', 'Budi Santoso')}</span>{/if}
+                  {:else}<span aria-hidden="true" class="live-text" style:font-size={`${(field.style?.fontSize ?? 2400) * (25.4 / 72) * 100 / template.page.width}cqw`}>{liveLabel}</span>{/if}
                 {/if}
               </button>
               {#if selected.includes(field.id) && !field.locked}
