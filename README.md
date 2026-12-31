@@ -2,7 +2,7 @@
 
 CertiForge membuat sertifikat dan dokumen massal secara offline di Windows. Gunakan template berukuran A4 atau F4, hubungkan bidang ke data peserta, lalu buat PDF per baris, laporan CSV, dan arsip ZIP.
 
-`v0.3.0-beta.1` menambahkan ekspor langsung dari editor desktop. Aplikasi menyediakan enam template siap pakai dan antarmuka Bahasa Indonesia serta Inggris.
+`v0.4.0-beta.2` menambahkan **Periksa Pembaruan** di beranda dan installer berbahasa Indonesia serta Inggris. Jika memakai beta.1, unduh installer beta.2 dari GitHub Releases. Pengecekan pembaruan hanya berjalan saat Anda memintanya. [Panduan rilis](docs/RELEASE.md)
 
 ## Mulai di editor desktop Windows x64
 

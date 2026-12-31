@@ -4,6 +4,7 @@ import type { Asset, Dataset, ImportOptions, Preview, Project, Row } from './mod
 import type { Action, Conflict, ExportStatus, Inspection, PreviewCatalog, Retry } from './export-model'
 
 const testMode = import.meta.env.MODE === 'e2e'
+export type AvailableUpdate = { version: string; notes: string | null }
 const call = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
   if (testMode) return (await import('./mock')).command<T>(command, args)
   return invoke<T>(command, args)
@@ -37,6 +38,8 @@ export async function pickDirectory() {
 }
 
 export const backend = {
+  checkForUpdate: () => call<AvailableUpdate | null>('check_for_update'),
+  installUpdate: (version: string) => call<void>('install_update', { version }),
   newProject: (demo: boolean) => call<Project>('new_project', { demo }),
   newPreset: (id: string, english: boolean) => call<Project>('new_preset', { id, english }),
   openProject: (path: string) => call<{ project: Project }>('load_project', { path }),

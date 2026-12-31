@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)] [string] $Artifacts,
-    [Parameter(Mandatory)] [string] $Workspace
+    [Parameter(Mandatory)] [string] $Workspace,
+    [string] $UpdaterBaseline
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +37,13 @@ foreach ($asset in @($folder, $cli)) {
     if ($expected -notcontains "$sha  $($asset.Name)") { throw "Checksum mismatch for $($asset.Name)." }
 }
 
-$install = Start-Process -FilePath $folder.FullName -ArgumentList @('/S', "/D=$destination") -Wait -WindowStyle Hidden -PassThru
+$setup = $folder.FullName
+$upgrade = @()
+if ($UpdaterBaseline) {
+    $setup = (Get-Item -LiteralPath (Join-Path $UpdaterBaseline 'CertiForge_0.0.1_x64-setup.exe')).FullName
+    $upgrade = @($folder.FullName, (Get-Item -LiteralPath (Join-Path $Artifacts 'latest-beta.json')).FullName)
+}
+$install = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$destination") -Wait -WindowStyle Hidden -PassThru
 if ($install.ExitCode -ne 0) { throw "NSIS installation failed: $($install.ExitCode)" }
 $app = Join-Path $destination 'certiforge-desktop.exe'
 $remove = Join-Path $destination 'uninstall.exe'
@@ -53,8 +60,20 @@ try {
     npm.cmd install --prefix $harness --ignore-scripts --no-fund --no-audit playwright-core@1.66.1
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Playwright smoke-test harness.' }
     $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:LOCALAPPDATA ('CertiForge-Smoke-' + [guid]::NewGuid().ToString('N'))
-    node (Join-Path $PSScriptRoot 'smoke-installed.mjs') (Join-Path $harness 'node_modules/playwright-core') 9294 $Workspace $app
+    node (Join-Path $PSScriptRoot 'smoke-installed.mjs') (Join-Path $harness 'node_modules/playwright-core') 9294 $Workspace $app @upgrade
     if ($LASTEXITCODE -ne 0) { throw 'Installed desktop smoke test failed.' }
+    if ($UpdaterBaseline) {
+        $expectedExe = (Get-Content -Raw -LiteralPath (Join-Path $UpdaterBaseline 'expected-exe.sha256')).Trim()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            try { $actualExe = (Get-FileHash -LiteralPath $app -ErrorAction Stop).Hash }
+            catch { $actualExe = '' }
+            if ($actualExe -eq $expectedExe) { break }
+            Start-Sleep -Milliseconds 500
+        } while ($clock.Elapsed.TotalSeconds -lt 70)
+        if ($actualExe -ne $expectedExe) { throw 'The updater did not install the release executable.' }
+        Write-Output 'Signed updater installed the exact release executable.'
+    }
 
     $cliPath = Join-Path $Workspace 'cli'
     Expand-Archive -LiteralPath $cli.FullName -DestinationPath $cliPath
@@ -64,6 +83,10 @@ try {
     if (!(Test-Path -LiteralPath (Join-Path $output '2026-02-01_1.234,6_Ya.pdf'))) { throw 'Bundled CLI output did not preserve the column formats.' }
     Write-Output 'Packaged CLI read the desktop project and exported the expected PDF.'
 } finally {
+    if ($UpdaterBaseline) {
+        Get-Process -Name certiforge-desktop -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $app } | Stop-Process
+    }
     $uninstall = Start-Process -FilePath $remove -ArgumentList '/S' -Wait -WindowStyle Hidden -PassThru
     if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall failed: $($uninstall.ExitCode)" }
     if (Test-Path -LiteralPath $app) { throw 'The application executable remains installed.' }

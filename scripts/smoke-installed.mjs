@@ -2,8 +2,9 @@ import { createRequire } from 'node:module'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { smokeUpdater } from './smoke-updater.mjs'
 
-const [driver, port, directory, executable] = process.argv.slice(2)
+const [driver, port, directory, executable, upgradeInstaller, upgradeManifest] = process.argv.slice(2)
 const { chromium } = createRequire(import.meta.url)(driver)
 const endpoint = `http://127.0.0.1:${port}`
 const attempts = 90
@@ -83,8 +84,9 @@ try {
   if (!(await readFile(join(output, 'sertifikat.zip'))).subarray(0, 2).equals(Buffer.from('PK'))) throw new Error('Invalid desktop ZIP')
   if (!(await readFile(join(output, 'laporan-ekspor.csv'), 'utf8')).includes('berhasil')) throw new Error('Desktop report has no successful row')
   console.log('Installed desktop: WebView2, PDFium, typed cells, project save, and PDF/ZIP/CSV export verified.')
+  if (upgradeInstaller) await smokeUpdater(page, upgradeInstaller, upgradeManifest)
 } finally {
-  await browser.close()
+  if (browser.isConnected()) await browser.close()
 }
 } finally {
   if (child && child.exitCode === null) child.kill()

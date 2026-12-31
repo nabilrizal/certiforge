@@ -1,6 +1,7 @@
 pub mod editor;
 mod export;
 mod presets;
+mod updates;
 
 use std::path::PathBuf;
 
@@ -195,8 +196,10 @@ fn focus_primary<R: Runtime>(app: &tauri::AppHandle<R>, _: Vec<String>, _: Strin
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(focus_primary))
+    let app = tauri::Builder::default();
+    #[cfg(windows)]
+    let app = app.plugin(tauri_plugin_updater::Builder::new().build());
+    app.plugin(tauri_plugin_single_instance::init(focus_primary))
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
@@ -209,6 +212,7 @@ pub fn run() {
             let autosave = app.path().app_local_data_dir()?.join("autosave");
             app.manage(Editor::new(autosave));
             app.manage(ExportJobs::default());
+            app.manage(updates::UpdateInstall::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -221,6 +225,8 @@ pub fn run() {
             control_export,
             retry_export,
             reveal_export,
+            updates::check_for_update,
+            updates::install_update,
             load_project,
             restore_project,
             has_recovery,

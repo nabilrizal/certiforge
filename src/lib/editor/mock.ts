@@ -40,6 +40,15 @@ export async function command<T>(name: string, args: Record<string, unknown>): P
   const path = args.path as string | null
   let result: unknown
   switch (name) {
+    case 'check_for_update': {
+      const mode = sessionStorage.getItem('certiforge-test-update')
+      if (mode === 'offline') throw new Error('Simulated offline connection')
+      result = mode === 'available' ? { version: '0.4.1-beta.1', notes: 'Fixture release notes' } : null
+      break
+    }
+    case 'install_update':
+      if (args.version !== '0.4.1-beta.1') throw new Error('Unexpected version')
+      throw { code: 'UpdateInstallFailed', message: 'Simulated signature rejection' }
     case 'new_project':
     case 'new_preset': {
       const preset = presets.find(item => item.id === args.id)

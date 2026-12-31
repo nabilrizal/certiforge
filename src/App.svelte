@@ -11,6 +11,7 @@
   import ColumnSettings from './lib/editor/ColumnSettings.svelte'
   import ExportStep from './lib/editor/ExportStep.svelte'
   import PreviewStep from './lib/editor/PreviewStep.svelte'
+  import UpdateDialog from './lib/editor/UpdateDialog.svelte'
   import presets from './lib/editor/presets.json'
   import { backend, errorMessage, pickDestination, pickFile } from './lib/editor/bridge'
   import { defaultOptions, fieldKinds, newField, paper, placeholderNames, projectCopy, suggestMapping } from './lib/editor/model'
@@ -482,7 +483,10 @@
   <div class="home">
     <header class="home-header">
       <div class="brand">{@render brand()}</div>
-      <button class="button quiet" onclick={language} aria-label={tr('ID · Ubah bahasa ke Inggris','EN · Switch language to Indonesian')}>{locale.toUpperCase()} <ChevronDown size={14} /></button>
+      <div class="home-tools">
+        <button class="button quiet" onclick={language} aria-label={tr('ID · Ubah bahasa ke Inggris','EN · Switch language to Indonesian')}>{locale.toUpperCase()} <ChevronDown size={14} /></button>
+        <UpdateDialog {locale} disabled={busy} />
+      </div>
     </header>
     <main class="home-main">
       <section class="welcome">

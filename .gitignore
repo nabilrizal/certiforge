@@ -13,3 +13,5 @@
 /crates/*/certiforge-sbom.json
 /crates/*/desktop-sbom.json
 *.part
+*.key
+*.dpapi
