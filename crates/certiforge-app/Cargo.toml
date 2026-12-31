@@ -23,7 +23,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
-certiforge-core = { path = "../certiforge-core", version = "=0.2.0-alpha.3" }
+certiforge-core = { path = "../certiforge-core", version = "=0.2.0-alpha.4" }
 csv = "1.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }

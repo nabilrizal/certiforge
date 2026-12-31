@@ -2,11 +2,11 @@
 
 CertiForge membuat sertifikat dan dokumen massal secara offline di Windows. Gunakan template berukuran A4 atau F4, hubungkan bidang ke data peserta, lalu buat PDF per baris, laporan CSV, dan arsip ZIP.
 
-`v0.2.0-alpha.3` menambahkan pengaturan tipe dan format kolom di editor desktop. Gunakan CLI dari rilis yang sama untuk ekspor massal dengan pengaturan tersebut.
+`v0.2.0-alpha.4` menambahkan pengaturan tipe dan format kolom di editor desktop. Gunakan CLI dari rilis yang sama untuk ekspor massal dengan pengaturan tersebut.
 
 ## Mulai di editor desktop Windows x64
 
-Jalankan installer NSIS dari halaman Releases. Editor memerlukan Microsoft Edge WebView2 Runtime dan diinstal untuk pengguna saat ini. Untuk mencoba tanpa menyiapkan desain, buka **Sertifikat Pelatihan** dari bagian **Template Siap Pakai**.
+Jalankan installer NSIS dari halaman Releases. Editor diinstal untuk pengguna saat ini. Installer mengambil Microsoft Edge WebView2 Runtime hanya bila runtime belum tersedia. Unduhan runtime memerlukan internet. Untuk mencoba tanpa menyiapkan desain, buka **Sertifikat Pelatihan** dari bagian **Template Siap Pakai**.
 
 1. Di **Tata Letak**, tambahkan bidang, geser di kanvas, atau ubah posisi dan ukuran melalui panel properti. Arahkan fokus ke kanvas lalu gunakan tombol panah untuk menggeser bidang. `Shift` menggeser 10 mm dan `Alt` menggeser 0,1 mm.
 2. Pilih **Simpan** untuk menyimpan proyek `.ckproj`. Simpan otomatis membantu memulihkan perubahan desain terakhir dari beranda.

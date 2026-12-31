@@ -2,7 +2,7 @@ name: Windows desktop prerelease
 
 on:
   push:
-    tags: ["v0.2.0-alpha.3"]
+    tags: ["v0.2.0-alpha.4"]
 
 permissions:
   contents: read
