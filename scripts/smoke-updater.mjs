@@ -10,11 +10,15 @@ export async function smokeUpdater(page, installer, manifestPath) {
   invalid[invalid.length - 1] ^= 1
   let payload = invalid
 
-  const invoke = (command, args) => page.evaluate(({ name, parameters }) => (
-    window.__TAURI_INTERNALS__.invoke(name, parameters)
-  ), { name: command, parameters: args })
-  const offline = await invoke('check_for_update').catch(error => error)
-  if (offline?.code !== 'UpdateCheckFailed') throw new Error(`Offline updater did not report a recoverable error: ${JSON.stringify(offline)}`)
+  const invoke = (command, args) => page.evaluate(async ({ name, parameters }) => {
+    try {
+      return { data: await window.__TAURI_INTERNALS__.invoke(name, parameters) }
+    } catch (error) {
+      return { error }
+    }
+  }, { name: command, parameters: args })
+  const offline = await invoke('check_for_update')
+  if (offline.error?.code !== 'UpdateCheckFailed') throw new Error(`Offline updater did not report a recoverable error: ${JSON.stringify(offline)}`)
 
   const server = createServer((request, response) => {
     if (request.url === '/latest-beta.json') {
@@ -34,17 +38,18 @@ export async function smokeUpdater(page, installer, manifestPath) {
   })
   try {
     notes.version = '0.0.0'
-    if (await invoke('check_for_update') !== null) throw new Error('Updater offered a downgrade.')
+    const downgrade = await invoke('check_for_update')
+    if (downgrade.data !== null) throw new Error(`Updater did not reject a downgrade: ${JSON.stringify(downgrade)}`)
     notes.version = releaseVersion
     const offered = await invoke('check_for_update')
-    if (offered?.version !== releaseVersion) throw new Error(`Updater did not offer the release: ${JSON.stringify(offered)}`)
-    const corrupted = await invoke('install_update', { version: releaseVersion }).catch(error => error)
-    if (corrupted?.code !== 'UpdateInstallFailed') throw new Error(`Updater should reject changed installer bytes: ${JSON.stringify(corrupted)}`)
+    if (offered.data?.version !== releaseVersion) throw new Error(`Updater did not offer the release: ${JSON.stringify(offered)}`)
+    const corrupted = await invoke('install_update', { version: releaseVersion })
+    if (corrupted.error?.code !== 'UpdateInstallFailed') throw new Error(`Updater should reject changed installer bytes: ${JSON.stringify(corrupted)}`)
     console.log('Updater rejected the downgrade and the damaged installer.')
     payload = valid
     try {
-      await invoke('install_update', { version: releaseVersion })
-      throw new Error('Updater should exit the process after launching the approved installer.')
+      const installed = await invoke('install_update', { version: releaseVersion })
+      throw new Error(`Updater returned without launching the approved installer: ${JSON.stringify(installed)}`)
     } catch (error) {
       if (!/closed|destroyed|disconnected/i.test(error.message ?? '')) throw error
     }

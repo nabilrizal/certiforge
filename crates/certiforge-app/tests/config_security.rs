@@ -29,6 +29,7 @@ fn updater_is_bound_to_the_verified_beta_channel() {
         "currentUser"
     );
     assert_eq!(updater["requireSignedVersion"], true);
+    assert_eq!(updater["windows"]["installMode"], "quiet");
     assert_eq!(
         updater["endpoints"],
         serde_json::json!([

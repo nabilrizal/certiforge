@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)] [string] $Artifacts,
     [Parameter(Mandatory)] [string] $Workspace,
-    [string] $UpdaterBaseline
+    [string] $UpdaterBaseline,
+    [string] $ExpectedInstalledSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +41,9 @@ foreach ($asset in @($folder, $cli)) {
 $setup = $folder.FullName
 $upgrade = @()
 if ($UpdaterBaseline) {
+    if ($ExpectedInstalledSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        throw 'Expected the executable checksum from the clean installation job.'
+    }
     $setup = (Get-Item -LiteralPath (Join-Path $UpdaterBaseline 'CertiForge_0.0.1_x64-setup.exe')).FullName
     $upgrade = @($folder.FullName, (Get-Item -LiteralPath (Join-Path $Artifacts 'latest-beta.json')).FullName)
 }
@@ -51,6 +55,10 @@ foreach ($name in 'certiforge-desktop.exe','uninstall.exe','pdfium.dll','THIRD_P
     if (!(Test-Path -LiteralPath (Join-Path $destination $name))) { throw "Missing installed file: $name" }
 }
 Write-Output 'Fresh per-user NSIS installation and installed resources verified.'
+if (!$UpdaterBaseline -and $env:GITHUB_OUTPUT) {
+    "installed_sha256=$((Get-FileHash -LiteralPath $app).Hash)" |
+        Add-Content -Encoding utf8 -LiteralPath $env:GITHUB_OUTPUT
+}
 
 try {
     $after = @(Get-WebView2Runtime)
@@ -63,15 +71,14 @@ try {
     node (Join-Path $PSScriptRoot 'smoke-installed.mjs') (Join-Path $harness 'node_modules/playwright-core') 9294 $Workspace $app @upgrade
     if ($LASTEXITCODE -ne 0) { throw 'Installed desktop smoke test failed.' }
     if ($UpdaterBaseline) {
-        $expectedExe = (Get-Content -Raw -LiteralPath (Join-Path $UpdaterBaseline 'expected-exe.sha256')).Trim()
         $clock = [Diagnostics.Stopwatch]::StartNew()
         do {
             try { $actualExe = (Get-FileHash -LiteralPath $app -ErrorAction Stop).Hash }
             catch { $actualExe = '' }
-            if ($actualExe -eq $expectedExe) { break }
+            if ($actualExe -eq $ExpectedInstalledSha256) { break }
             Start-Sleep -Milliseconds 500
         } while ($clock.Elapsed.TotalSeconds -lt 70)
-        if ($actualExe -ne $expectedExe) { throw 'The updater did not install the release executable.' }
+        if ($actualExe -ne $ExpectedInstalledSha256) { throw 'The updater did not install the release executable.' }
         Write-Output 'Signed updater installed the exact release executable.'
     }
 
